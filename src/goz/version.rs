@@ -3,9 +3,9 @@
 use std::path::PathBuf;
 
 /// Pinned `goz` release version compatible with Ramen.
-pub const PINNED_GOZ_VERSION: &str = "0.7.1";
+pub const PINNED_GOZ_VERSION: &str = "0.7.2";
 /// Pinned `goz` Git tag.
-pub const PINNED_GOZ_TAG: &str = "v0.7.1";
+pub const PINNED_GOZ_TAG: &str = "v0.7.2";
 
 /// Locates the bundled pinned `gozd.exe` binary on disk.
 ///
@@ -43,8 +43,8 @@ pub fn require_gozd_binary() -> Result<PathBuf, String> {
 
 /// Returns `true` if a `Response::Hello` `server` banner matches [`PINNED_GOZ_VERSION`].
 ///
-/// Accepts banners formatted like `"gozd 0.7.1"` or `"gozd v0.7.1"` (with optional trailing build
-/// metadata or whitespace) and rejects mismatched versions such as `"gozd 0.7.0"` or `"gozd 0.7.10"`.
+/// Accepts banners formatted like `"gozd 0.7.2"` or `"gozd v0.7.2"` (with optional trailing build
+/// metadata or whitespace) and rejects mismatched versions such as `"gozd 0.7.0"` or `"gozd 0.7.20"`.
 pub fn server_matches_pinned(banner: &str) -> bool {
     let mut parts = banner.split_whitespace();
     let Some(name) = parts.next() else {
@@ -70,18 +70,18 @@ mod tests {
 
     #[test]
     fn server_banner_matching() {
-        assert!(server_matches_pinned("gozd 0.7.1"));
-        assert!(server_matches_pinned("gozd v0.7.1"));
-        assert!(server_matches_pinned("  GOZD   0.7.1  "));
-        assert!(server_matches_pinned("gozd 0.7.1+git"));
-        assert!(server_matches_pinned("gozd 0.7.1 (windows)"));
+        assert!(server_matches_pinned("gozd 0.7.2"));
+        assert!(server_matches_pinned("gozd v0.7.2"));
+        assert!(server_matches_pinned("  GOZD   0.7.2  "));
+        assert!(server_matches_pinned("gozd 0.7.2+git"));
+        assert!(server_matches_pinned("gozd 0.7.2 (windows)"));
 
         assert!(!server_matches_pinned(""));
-        assert!(!server_matches_pinned("0.7.1"));
+        assert!(!server_matches_pinned("0.7.2"));
         assert!(!server_matches_pinned("gozd"));
         assert!(!server_matches_pinned("gozd 0.7.0"));
-        assert!(!server_matches_pinned("gozd 0.7.10"));
-        assert!(!server_matches_pinned("gozd 0.7.1-rc1"));
-        assert!(!server_matches_pinned("everything 0.7.1"));
+        assert!(!server_matches_pinned("gozd 0.7.20"));
+        assert!(!server_matches_pinned("gozd 0.7.2-rc1"));
+        assert!(!server_matches_pinned("everything 0.7.2"));
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "nsh-app-ramen"
-version = "1.3.0"
+version = "1.3.1"
 edition = "2024"
 rust-version = "1.97"
 license = "Apache-2.0"
@@ -13,7 +13,7 @@ publish = false
 nsh-core = { version = "0.7.2", features = ["svg"] }
 nsh-base = { version = "0.7.2", default-features = false }
 bento = { git = "https://github.com/Summe-rsnow/Bento.git", tag = "v1.4.0" }
-goz-core = { git = "https://github.com/mustafaahci/goz.git", tag = "v0.7.1" }
+goz-core = { git = "https://github.com/mustafaahci/goz.git", tag = "v0.7.2" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 parking_lot = "0.13"
@@ -28,7 +28,7 @@ nsh-platform-macos = { version = "0.7.2", default-features = false, features = [
 
 [target.'cfg(target_os = "windows")'.dependencies]
 nsh-platform-windows = { version = "0.7.2", default-features = false, features = ["svg"] }
-goz-winfs = { git = "https://github.com/mustafaahci/goz.git", tag = "v0.7.1" }
+goz-winfs = { git = "https://github.com/mustafaahci/goz.git", tag = "v0.7.2" }
 
 [dev-dependencies]
 nsh-engine = "0.7.2"

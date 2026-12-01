@@ -148,7 +148,7 @@ fn version_mismatch_banner() -> impl IntoElement {
                         "当前连接的守护进程版本为 {server}，与 Ramen 目标版本 gozd {PINNED_GOZ_VERSION} 不一致，建议升级以获得完整特性支持。"
                     )
                 },
-                Some("升级到 goz v0.7.1"),
+                Some("升级到 goz v0.7.2"),
                 store::service_action_busy,
                 store::install_or_upgrade_service_action,
             )

@@ -3,7 +3,7 @@
     Downloads and verifies the pinned gozd.exe daemon binary for Ramen.
 
 .DESCRIPTION
-    Fetches goz v0.7.1 Windows x86_64 archive from GitHub Releases, verifies its
+    Fetches goz v0.7.2 Windows x86_64 archive from GitHub Releases, verifies its
     SHA-256 digest against the pinned checksum, and extracts gozd.exe atomically
     into the target output directory.
 
@@ -19,9 +19,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$PinnedTag = "v0.7.1"
+$PinnedTag = "v0.7.2"
 $PinnedUrl = "https://github.com/mustafaahci/goz/releases/download/$PinnedTag/goz-$PinnedTag-windows-x86_64.zip"
-$PinnedSha256 = "7044c8d2938b7b684818140c86c61042969548b0c62d46faf68deed216460220"
+$PinnedSha256 = "fa48e6d3e0e23e077c22e68d6ee2f260783ff544b46c73e359302f07b458516a"
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $TargetExe = Join-Path $OutDir "gozd.exe"

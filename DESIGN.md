@@ -2,7 +2,7 @@
 
 ## 1. Product Purpose & Targets
 
-**Ramen** is an ultra-fast native desktop file search utility (an Everything replacement powered by the [`goz`](https://github.com/mustafaahci/goz) NTFS MFT + USN journal daemon `v0.7.1`), built on **Native Shell (NSH 0.7.2)** and the shared **`Bento`** UI/desktop toolkit (`bento` `v1.4.0`).
+**Ramen** is an ultra-fast native desktop file search utility (an Everything replacement powered by the [`goz`](https://github.com/mustafaahci/goz) NTFS MFT + USN journal daemon `v0.7.2`), built on **Native Shell (NSH 0.7.2)** and the shared **`Bento`** UI/desktop toolkit (`bento` `v1.4.0`).
 
 - **Primary target**: Windows desktop (`bento::shell::desktop_window`, Window Model v2 `Target::Own`, `minSize: 820x540`, native hidden `48px` title bar, `--silent` OS autostart in tray, system tray + `on_reopen` + `restore_and_focus_window`, optional global summon hotkey, pointer + keyboard-first workflow).
 - **Secondary compatibility**: macOS and Linux desktop builds compile cleanly and display a clear platform-support state explaining that NTFS MFT indexing via `gozd` is Windows-only.
@@ -107,8 +107,8 @@ All colors in presentation code are consumed strictly via `nsh_base::theme()` an
 5. **Service Onboarding / Recovery Card**:
    - Shown automatically in place of empty results whenever `gozd` is not ready (`NotInstalled`, `Stopped`, `Disabled`, `VersionMismatch`, `Untrusted`, or non-Windows OS).
    - Centered `bento::ui::card` (`max-w-[480px]`, `p-6`, `gap-4`):
-     - Header icon + clear state title (e.g., `"Install Search Service"`, `"Search Service Stopped"`, `"Upgrade Search Service to v0.7.1"`).
-     - Concise 1–2 sentence explanation of why elevation/service is needed (NTFS MFT + USN journal access via `gozd v0.7.1` installed to `Program Files\goz\gozd.exe`, verified by SHA-256).
+     - Header icon + clear state title (e.g., `"Install Search Service"`, `"Search Service Stopped"`, `"Upgrade Search Service to v0.7.2"`).
+     - Concise 1–2 sentence explanation of why elevation/service is needed (NTFS MFT + USN journal access via `gozd v0.7.2` installed to `Program Files\goz\gozd.exe`, verified by SHA-256).
      - Primary button (`Install & Start Service` / `Start Service` / `Upgrade Service`) uses `bento::ui::action_busy` (disabled + screen-reader busy state with inline progress label) while downloading, verifying SHA-256, or awaiting UAC elevation.
      - Retry / Refresh Status secondary button and clear inline error text if UAC is cancelled or network download fails.
 
@@ -116,7 +116,7 @@ All colors in presentation code are consumed strictly via `nsh_base::theme()` an
    - **Settings Dialog** (`modal_dialog`, `width: 480px`):
      - Global Hotkey section: Toggle switch + shortcut input field + live `HotkeyStatus` badge (`Registered`, `Conflict`, `Invalid`, `Disabled`).
      - Window & Tray section: Close behavior radio group (`Ask`, `Minimize to Tray`, `Exit`).
-     - Background Index Service (`gozd v0.7.1`) section: Service state badge, `Start` / `Install or Repair` button, and destructive `Uninstall Service…` button (opens `Confirm Uninstall` dialog).
+     - Background Index Service (`gozd v0.7.2`) section: Service state badge, `Start` / `Install or Repair` button, and destructive `Uninstall Service…` button (opens `Confirm Uninstall` dialog).
    - **Confirm Uninstall Service** (`confirm_dialog`): Names `goz` Windows service and `Program Files\goz\gozd.exe`; `Cancel` + destructive `Uninstall`.
    - **Syntax Help** (`modal_dialog`), **Confirm Close** (`bento::shell::confirm_close_dialog`), & **About / Update** (`modal_dialog`).
 

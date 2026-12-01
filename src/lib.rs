@@ -1,5 +1,5 @@
 //! Ramen: Millisecond-class native Windows disk file search utility powered by
-//! `goz` v0.7.1, Native Shell (NSH), and Bento.
+//! `goz` v0.7.2, Native Shell (NSH), and Bento.
 
 pub mod dialogs;
 pub mod goz;

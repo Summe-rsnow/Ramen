@@ -75,7 +75,7 @@ impl DaemonUiState {
         matches!(self, Self::Connected { .. })
     }
 
-    /// Returns `Some(server)` when connected to a `gozd` binary whose version differs from `0.7.1`.
+    /// Returns `Some(server)` when connected to a `gozd` binary whose version differs from `0.7.2`.
     pub fn mismatched_server(&self) -> Option<&str> {
         match self {
             Self::Connected {
@@ -609,7 +609,7 @@ pub fn seed_results_for_test(
         has_any.then(|| rows.iter().filter_map(|r| r.item.size).sum())
     };
     let server = if version_matches {
-        "gozd 0.7.1".to_owned()
+        "gozd 0.7.2".to_owned()
     } else {
         "gozd 0.6.0".to_owned()
     };
@@ -677,7 +677,7 @@ pub fn seed_connected_live_engine_for_test() {
         suppress_daemon_probe_sig().set(SuppressDaemonProbeState(true));
         seeded_dataset_sig().set(SeededDatasetState(None));
         daemon_conn_sig().set(DaemonConnState(DaemonUiState::Connected {
-            server: "gozd 0.7.1".to_owned(),
+            server: "gozd 0.7.2".to_owned(),
             ready: true,
             version_matches: true,
             supports_watch: true,
@@ -1318,7 +1318,7 @@ mod tests {
         assert_eq!(DaemonUiState::Connecting.mismatched_server(), None);
 
         let ok = DaemonUiState::from_connection(DaemonConnectionState::Connected {
-            server: "gozd 0.7.1".to_owned(),
+            server: "gozd 0.7.2".to_owned(),
             ready: true,
             version_matches: true,
             supports_watch: true,

@@ -1,5 +1,5 @@
 //! Store actions: debounced `SearchEngine` dispatch, 32ms event polling,
-//! UAC service management (`gozd` v0.7.1), file/clipboard launchers, and release checks.
+//! UAC service management (`gozd` v0.7.2), file/clipboard launchers, and release checks.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -163,7 +163,7 @@ pub fn install_or_upgrade_service_action() {
             match outcome {
                 Ok(Ok(())) => {
                     set_service_busy(false, None, None);
-                    notices().notify_ok("goz v0.7.1 索引服务已安装并启动");
+                    notices().notify_ok("goz v0.7.2 索引服务已安装并启动");
                     if !is_test_seeded() {
                         ensure_engine().lock().probe_daemon();
                         // Give the newly started daemon a short window to create its named pipe if still warming up.

@@ -189,8 +189,8 @@ fn app_shell_renders_titlebar_order_theme_and_dialogs() -> Result<(), String> {
     assert!(app.screen().shows("最小化到托盘"));
     assert!(app.screen().shows("直接退出应用"));
     assert!(app.screen().shows("文件变化时自动刷新搜索结果"));
-    assert!(app.screen().shows("后台索引服务 (gozd v0.7.1)"));
-    assert!(app.screen().shows("安装 / 升级 goz v0.7.1"));
+    assert!(app.screen().shows("后台索引服务 (gozd v0.7.2)"));
+    assert!(app.screen().shows("安装 / 升级 goz v0.7.2"));
 
     app.press("关闭")?;
     app.wait_for_gone("设置与服务", Duration::from_secs(2))?;
@@ -237,7 +237,7 @@ fn offline_onboarding_shows_not_installed_and_stopped_actions() -> Result<(), St
     not_installed.wait_for("安装并启用全盘高速索引服务")?;
     assert!(not_installed
         .screen()
-        .shows("一键安装并启动服务 (goz v0.7.1)"));
+        .shows("一键安装并启动服务 (goz v0.7.2)"));
     assert!(not_installed.screen().shows("重新检测"));
     assert!(not_installed.screen().shows("打开服务设置…"));
 
@@ -255,7 +255,7 @@ fn seeded_search_filter_sort_mismatch_selection_and_context_menu() -> Result<(),
     app.wait_for("main.rs")?;
 
     // Version mismatch banner + status bar indicators
-    assert!(app.screen().shows("升级到 goz v0.7.1"));
+    assert!(app.screen().shows("升级到 goz v0.7.2"));
     assert!(app.screen().shows("索引构建中（结果可能不完整）"));
     assert!(app.screen().shows("正在补充大小与时间…"));
     assert!(app.screen().shows("6 项"));
@@ -439,10 +439,10 @@ fn settings_volume_long_path_truncates_without_clipping_stats_and_hovers() -> Re
     for idx in 0..3 {
         assert!(
             app.screen()
-                .span_style(&format!("gozd v0.7.1 >> nth={idx}"))?
+                .span_style(&format!("gozd v0.7.2 >> nth={idx}"))?
                 .font_family
                 .is_none(),
-            "expected gozd v0.7.1 span #{idx} to use default UI font"
+            "expected gozd v0.7.2 span #{idx} to use default UI font"
         );
     }
 

@@ -1,4 +1,4 @@
-//! Service onboarding and recovery view shown when `gozd` v0.7.1 is not yet connected.
+//! Service onboarding and recovery view shown when `gozd` v0.7.2 is not yet connected.
 
 use nsh_base::theme;
 use nsh_core::prelude::*;
@@ -163,7 +163,7 @@ fn untrusted_card() -> impl IntoElement {
         ValueTone::Bad,
         "索引服务管道安全校验未通过",
         "Untrusted",
-        "检测到命名管道 \\\\.\\pipe\\goz-v1 的所有者并非 SYSTEM 或 Administrators。为确保系统安全，Ramen 已拦截此连接；请重新安装官方校验的 goz v0.7.1 服务。".to_owned(),
+        "检测到命名管道 \\\\.\\pipe\\goz-v1 的所有者并非 SYSTEM 或 Administrators。为确保系统安全，Ramen 已拦截此连接；请重新安装官方校验的 goz v0.7.2 服务。".to_owned(),
         primary_cta,
         true,
     )

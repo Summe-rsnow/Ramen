@@ -1,4 +1,4 @@
-//! Backend integration with the `goz` (v0.7.1) NTFS file indexing daemon.
+//! Backend integration with the `goz` (v0.7.2) NTFS file indexing daemon.
 
 pub mod client;
 pub mod query;

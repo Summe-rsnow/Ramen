@@ -1,4 +1,4 @@
-//! Named Pipe IPC client and background search/watch coordinator for `gozd` v0.7.1.
+//! Named Pipe IPC client and background search/watch coordinator for `gozd` v0.7.2.
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -327,7 +327,7 @@ impl PipeIo for WinPipeIo {
     }
 }
 
-/// Blocking Windows Named Pipe client speaking the `goz` v0.7.1 framed protocol.
+/// Blocking Windows Named Pipe client speaking the `goz` v0.7.2 framed protocol.
 pub struct GozClient {
     #[cfg(target_os = "windows")]
     framed: FramedPipe<WinPipeIo>,
@@ -1174,7 +1174,7 @@ mod tests {
         encode_response_frame(
             &Response::Hello {
                 proto: PROTO_VERSION,
-                server: "gozd 0.7.1".into(),
+                server: "gozd 0.7.2".into(),
                 ready: true,
                 features: vec![feature::WATCH.into(), feature::SORT_EXTENSION.into()],
             },
@@ -1199,7 +1199,7 @@ mod tests {
 
         let mut pipe = FramedPipe::new(ScriptedPipe::new(wire));
         let hello = pipe.hello().expect("hello succeeds");
-        assert_eq!(hello.server, "gozd 0.7.1");
+        assert_eq!(hello.server, "gozd 0.7.2");
         assert!(hello.ready);
         assert!(hello.has_feature(feature::WATCH));
 

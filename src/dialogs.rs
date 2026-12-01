@@ -1,5 +1,5 @@
 //! Modal dialogs for Ramen:
-//! - `settings_dialog_overlay`: Global hotkey editor, close behavior, auto-refresh & `gozd v0.7.1` service management
+//! - `settings_dialog_overlay`: Global hotkey editor, close behavior, auto-refresh & `gozd v0.7.2` service management
 //! - `syntax_help_overlay`: Interactive `goz` search syntax reference (`*.rs`, `folder:`, `ext:`, `size:>10mb`, `dm:today`, `regex:`, `!exclude`, `C:\path\`)
 //! - `confirm_uninstall_overlay`: Destructive UAC confirmation before removing `goz` Windows service
 //! - `about_dialog_overlay`: Shared `bento::updater::about_dialog`
@@ -28,7 +28,7 @@ pub fn about_dialog_overlay() -> impl IntoElement {
     })
 }
 
-/// Settings dialog hosting global hotkey configuration, window close behavior, and `gozd v0.7.1` management.
+/// Settings dialog hosting global hotkey configuration, window close behavior, and `gozd v0.7.2` management.
 pub fn settings_dialog_overlay() -> impl IntoElement {
     when(store::settings_open, settings_dialog_content)
 }
@@ -216,7 +216,7 @@ fn settings_service_section() -> impl IntoElement {
                 .gap_2()
                 .child(section_title(
                     icons::HARD_DRIVE,
-                    "后台索引服务 (gozd v0.7.1)",
+                    "后台索引服务 (gozd v0.7.2)",
                 ))
                 .child(status_badge(state_label, state_tone)),
         )
