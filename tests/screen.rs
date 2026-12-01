@@ -615,3 +615,409 @@ fn tray_menu_autostart_toggle_survives_daemon_status_updates() {
         .expect("expected updated tray menu after disabling autostart");
     assert_eq!(disabled_checked, Some(false));
 }
+
+#[component]
+fn SyntaxHelpSeededApp() -> impl IntoElement {
+    const FT: i64 = 133_500_000_000_000_000;
+    let mut items = sample_items();
+    items.push(ResultItem {
+        path: r"C:\repo\docs\report.pdf".to_owned(),
+        size: Some(12_288),
+        mtime_ft: Some(FT + 50_000_000),
+        is_dir: false,
+        ..Default::default()
+    });
+    items.push(ResultItem {
+        path: r"C:\repo\docs\notes.docx".to_owned(),
+        size: Some(6_144),
+        mtime_ft: Some(FT + 60_000_000),
+        is_dir: false,
+        ..Default::default()
+    });
+    store::seed_results_for_test(items, sample_status(false, false), true, false, false);
+    seeded_shell_wrapper()
+}
+
+#[test]
+fn syntax_help_click_fills_input_triggers_seeded_search_and_focuses_end() -> Result<(), String> {
+    let mut app = start_desktop::<SyntaxHelpSeededApp>(1040.0, 680.0)?;
+    app.wait_for("8 项")?;
+
+    // Clicking `*.rs` in syntax help must close the modal, fill the input, trigger search, and focus end.
+    app.press("label:搜索语法")?;
+    app.wait_for("goz 搜索语法速查")?;
+    app.clear_commands();
+    app.press("*.rs")?;
+    app.wait_for_gone("goz 搜索语法速查", Duration::from_secs(2))?;
+    assert_eq!(
+        app.screen().input_text("label:搜索全盘文件")?,
+        Some("*.rs")
+    );
+    app.wait_for("3 项")?;
+    assert!(app.screen().shows("main.rs"));
+    assert!(app.screen().shows("lib.rs"));
+    assert!(app.screen().shows("UpperCaseFile.RS"));
+    assert!(!app.screen().shows("report.pdf"));
+
+    let search_input_id = app.screen().id("label:搜索全盘文件")?;
+    let cmds = app.screen().commands();
+    assert!(
+        cmds.iter()
+            .any(|(id, cmd)| *id == search_input_id && matches!(cmd, nsh_core::Command::Focus)),
+        "expected clicking syntax help example to focus search input"
+    );
+    assert!(
+        cmds.iter().any(|(id, cmd)| {
+            *id == search_input_id
+                && matches!(cmd, nsh_core::Command::SetSelection { start: 4, end: 4 })
+        }),
+        "expected caret selection at end of '*.rs' (4, 4)"
+    );
+
+    // Clicking `ext:pdf;docx` updates input and filters to PDF/DOCX rows.
+    app.press("label:搜索语法")?;
+    app.wait_for("goz 搜索语法速查")?;
+    app.press("text:ext:pdf;docx")?;
+    app.wait_for_gone("goz 搜索语法速查", Duration::from_secs(2))?;
+    assert_eq!(
+        app.screen().input_text("label:搜索全盘文件")?,
+        Some("ext:pdf;docx")
+    );
+    app.wait_for("2 项")?;
+    assert!(app.screen().shows("report.pdf"));
+    assert!(app.screen().shows("notes.docx"));
+    assert!(!app.screen().shows("main.rs"));
+
+    // Clicking `folder:` updates input and filters to folder entries.
+    app.press("label:搜索语法")?;
+    app.wait_for("goz 搜索语法速查")?;
+    app.press("text:folder:")?;
+    app.wait_for_gone("goz 搜索语法速查", Duration::from_secs(2))?;
+    assert_eq!(
+        app.screen().input_text("label:搜索全盘文件")?,
+        Some("folder:")
+    );
+    app.wait_for("1 项")?;
+    assert!(!app.screen().shows("report.pdf"));
+
+    Ok(())
+}
+
+#[component]
+fn LiveSyntaxDispatchApp() -> impl IntoElement {
+    store::seed_connected_live_engine_for_test();
+    bento::shell::desktop_window("Ramen", 820.0, 540.0, 48.0, || {
+        let transient_open = signal(false);
+        view()
+            .flex_1()
+            .relative()
+            .bg(move || theme().background)
+            .text_color(move || theme().foreground)
+            .child(shell::screen())
+            .child(
+                view()
+                    .absolute()
+                    .bottom_0()
+                    .left_0()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        text(move || format!("__search_gen={}", store::search_generation_for_test()))
+                            .text_xs(),
+                    )
+                    .child(
+                        view()
+                            .test_id("open-transient-query-modal")
+                            .size(px(24.0))
+                            .on_press(move || transient_open.set(true)),
+                    )
+                    .child(when(
+                        move || transient_open.get(),
+                        move || {
+                            view()
+                                .test_id("trigger-debounced-and-close")
+                                .size(px(24.0))
+                                .on_press(move || {
+                                    store::set_query("from-closing-modal");
+                                    transient_open.set(false);
+                                })
+                        },
+                    )),
+            )
+    })
+}
+
+#[test]
+fn syntax_help_click_and_closing_modal_debounce_dispatch_live_search_engine() -> Result<(), String> {
+    let mut app = start_desktop::<LiveSyntaxDispatchApp>(1040.0, 680.0)?;
+    app.wait_for("__search_gen=0")?;
+
+    app.press("label:搜索语法")?;
+    app.wait_for("goz 搜索语法速查")?;
+    app.press("*.rs")?;
+    app.wait_for_gone("goz 搜索语法速查", Duration::from_secs(2))?;
+    assert_eq!(
+        app.screen().input_text("label:搜索全盘文件")?,
+        Some("*.rs")
+    );
+    app.wait_for("__search_gen=1")?;
+
+    // Even when `store::set_query` (35ms debounce) is called from inside a `when(...)` owner
+    // that closes immediately, the debounce timer must NOT be cancelled.
+    app.press("id:open-transient-query-modal")?;
+    app.wait_for("id:trigger-debounced-and-close")?;
+    app.press("id:trigger-debounced-and-close")?;
+    app.wait_for_gone("id:trigger-debounced-and-close", Duration::from_secs(2))?;
+    app.wait_for("__search_gen=2")?;
+    assert_eq!(
+        app.screen().input_text("label:搜索全盘文件")?,
+        Some("from-closing-modal")
+    );
+
+    Ok(())
+}
+
+struct TestMemoryStorage {
+    entries: std::sync::Mutex<std::collections::BTreeMap<String, String>>,
+}
+
+impl TestMemoryStorage {
+    fn seeded(pairs: impl IntoIterator<Item = (&'static str, String)>) -> std::sync::Arc<Self> {
+        let map = pairs
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect();
+        std::sync::Arc::new(Self {
+            entries: std::sync::Mutex::new(map),
+        })
+    }
+
+    fn get(&self, key: &str) -> Option<String> {
+        self.entries.lock().unwrap().get(key).cloned()
+    }
+}
+
+impl nsh_core::storage::StorageBackend for TestMemoryStorage {
+    fn load(&self) -> Result<std::collections::BTreeMap<String, String>, String> {
+        Ok(self.entries.lock().unwrap().clone())
+    }
+
+    fn write(&self, change: nsh_core::storage::StorageChange) -> Result<(), String> {
+        use nsh_core::storage::StorageChange;
+        let mut entries = self.entries.lock().unwrap();
+        match change {
+            StorageChange::Set(k, v) => {
+                entries.insert(k, v);
+            }
+            StorageChange::Remove(k) => {
+                entries.remove(&k);
+            }
+            StorageChange::Clear => entries.clear(),
+        }
+        Ok(())
+    }
+}
+
+fn setup_ramen_core(
+    storage: std::sync::Arc<TestMemoryStorage>,
+) -> nsh_core::Core<nsh_core::ApproxTextEngine> {
+    use nsh_core::element::Environment;
+    use nsh_core::{ApproxTextEngine, Core};
+
+    let mut env = Environment::default();
+    env.os = Os::Windows;
+    env.idiom = Idiom::Desktop;
+    env.window = Size::new(Points(1040.0), Points(680.0));
+
+    let mut core = Core::new(ApproxTextEngine, Size::new(Points(1040.0), Points(680.0)));
+    core.set_components(nsh_base::registry());
+    if let Some(tokens) = core.theme_tokens().of(include_str!("../theme.json")) {
+        core.set_tokens(tokens);
+    }
+    core.set_storage(Some(storage));
+    core.set_environment(env);
+    core
+}
+
+fn ramen_shell_window(silent: bool) -> nsh_core::element::desktop::Window {
+    store::seed_connected_live_engine_for_test();
+    bento::shell::set_silent_launch_for_test(silent);
+    bento::shell::desktop_window("Ramen", 820.0, 540.0, 48.0, || {
+        view()
+            .flex_1()
+            .bg(move || theme().background)
+            .text_color(move || theme().foreground)
+            .child(shell::screen())
+    })
+}
+
+#[component]
+fn SilentStartupRamenApp() -> impl IntoElement {
+    ramen_shell_window(true)
+}
+
+#[component]
+fn NormalStartupRamenApp() -> impl IntoElement {
+    ramen_shell_window(false)
+}
+
+fn find_main_window_id(batch: &nsh_core::MountBatch) -> nsh_core::NodeId {
+    use nsh_core::desktop::DesktopCommand;
+    use nsh_core::{Command, MountItem};
+
+    batch
+        .items
+        .iter()
+        .find_map(|item| match item {
+            MountItem::Command {
+                id,
+                command: Command::Desktop(cmd),
+            } => match cmd.as_ref() {
+                DesktopCommand::OpenWindow(open) if open.options.id == "main" => Some(*id),
+                _ => None,
+            },
+            _ => None,
+        })
+        .expect("expected OpenWindow for `main`")
+}
+
+fn collect_window_requests(
+    batch: &nsh_core::MountBatch,
+    win_id: nsh_core::NodeId,
+) -> Vec<nsh_core::desktop::WindowRequest> {
+    use nsh_core::desktop::DesktopCommand;
+    use nsh_core::{Command, MountItem};
+
+    batch
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            MountItem::Command {
+                id,
+                command: Command::Desktop(cmd),
+            } if *id == win_id => match cmd.as_ref() {
+                DesktopCommand::Request(req) => Some(req.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+fn has_tray_install(batch: &nsh_core::MountBatch) -> bool {
+    use nsh_core::desktop::DesktopCommand;
+    use nsh_core::{Command, MountItem, ROOT_ID};
+
+    batch.items.iter().any(|item| {
+        matches!(
+            item,
+            MountItem::Command {
+                id: ROOT_ID,
+                command: Command::Desktop(cmd),
+            } if matches!(cmd.as_ref(), DesktopCommand::SetTray(Some(_)))
+        )
+    })
+}
+
+#[test]
+fn silent_autostart_starts_hidden_in_tray_preserves_placement_and_reopen_focuses_search() {
+    use bento::autostart::{has_silent_launch_arg, AUTOSTART_SILENT_ARG};
+    use bento::shell::DEFAULT_WINDOW_PLACEMENT_KEY;
+    use nsh_core::desktop::{WindowEvent, WindowMode, WindowPlacement, WindowRequest, WindowState};
+    use nsh_core::element::Root as CoreRoot;
+    use nsh_core::{Bounds, Command, EventKind, EventPayload, MountItem, Point};
+
+    assert!(has_silent_launch_arg(["ramen.exe", AUTOSTART_SILENT_ARG]));
+    assert!(!has_silent_launch_arg(["ramen.exe"]));
+
+    let saved = WindowPlacement::new(
+        WindowMode::Normal,
+        Bounds::new(Point::new(px(140.0), px(90.0)), Size::new(px(1080.0), px(700.0))),
+    );
+    let saved_json = serde_json::to_string(&saved).unwrap();
+    let storage = TestMemoryStorage::seeded([(DEFAULT_WINDOW_PLACEMENT_KEY, saved_json.clone())]);
+
+    let mut core = setup_ramen_core(storage.clone());
+    core.mount_root(&CoreRoot::of::<SilentStartupRamenApp>());
+    let initial = core.commit().unwrap();
+    let win_id = find_main_window_id(&initial);
+    let initial_reqs = collect_window_requests(&initial, win_id);
+
+    assert!(
+        initial_reqs.contains(&WindowRequest::Hide),
+        "expected silent launch to hide main window on mount, got {initial_reqs:?}"
+    );
+    assert!(
+        initial_reqs.contains(&WindowRequest::SetPlacement(saved)),
+        "expected saved placement to still be restored before showing, got {initial_reqs:?}"
+    );
+    assert!(
+        has_tray_install(&initial),
+        "expected system tray icon & menu to install during silent launch"
+    );
+
+    // Hidden window state reported by the OS must not overwrite saved placement.
+    let hidden_state_placement = WindowPlacement::new(
+        WindowMode::Normal,
+        Bounds::new(Point::new(px(0.0), px(0.0)), Size::new(px(820.0), px(540.0))),
+    );
+    let mut hidden_state = WindowState::new(hidden_state_placement.bounds, hidden_state_placement);
+    hidden_state.visible = false;
+    hidden_state.minimized = false;
+    hidden_state.focused = false;
+    let _ = core.component_event(
+        win_id,
+        EventKind::Window,
+        &EventPayload::Window(Box::new(WindowEvent::State(Box::new(hidden_state)))),
+    );
+    let _ = core.commit();
+    assert_eq!(
+        storage.get(DEFAULT_WINDOW_PLACEMENT_KEY).as_deref(),
+        Some(saved_json.as_str())
+    );
+
+    // singleInstance relaunch restores, shows, focuses the window AND focuses the search input.
+    core.reopened();
+    let reopen_batch = core.commit().unwrap();
+    assert_eq!(
+        collect_window_requests(&reopen_batch, win_id),
+        vec![
+            WindowRequest::Restore,
+            WindowRequest::Show,
+            WindowRequest::Focus,
+        ]
+    );
+    assert!(
+        reopen_batch.items.iter().any(|item| matches!(
+            item,
+            MountItem::Command {
+                command: Command::Focus,
+                ..
+            }
+        )),
+        "expected reopen to focus the search input"
+    );
+}
+
+#[test]
+fn normal_launch_does_not_hide_main_window() {
+    use nsh_core::desktop::WindowRequest;
+    use nsh_core::element::Root as CoreRoot;
+
+    let storage = TestMemoryStorage::seeded([]);
+    let mut core = setup_ramen_core(storage);
+    core.mount_root(&CoreRoot::of::<NormalStartupRamenApp>());
+    let initial = core.commit().unwrap();
+    let win_id = find_main_window_id(&initial);
+    let initial_reqs = collect_window_requests(&initial, win_id);
+
+    assert!(
+        !initial_reqs.contains(&WindowRequest::Hide),
+        "normal launch must not hide the main window, got {initial_reqs:?}"
+    );
+    assert!(
+        has_tray_install(&initial),
+        "normal launch must still install the system tray"
+    );
+}

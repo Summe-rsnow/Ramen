@@ -259,6 +259,9 @@ struct UpdateStatusState(UpdateStatus);
 struct TestSeededState(bool);
 
 #[derive(Default, Clone, PartialEq)]
+struct SuppressDaemonProbeState(bool);
+
+#[derive(Default, Clone, PartialEq)]
 struct SeededDatasetState(Option<Vec<ResultItem>>);
 
 #[derive(Default, Clone, PartialEq)]
@@ -381,6 +384,9 @@ fn update_status_sig() -> Signal<UpdateStatusState> {
 fn test_seeded_sig() -> Signal<TestSeededState> {
     global::<TestSeededState>()
 }
+fn suppress_daemon_probe_sig() -> Signal<SuppressDaemonProbeState> {
+    global::<SuppressDaemonProbeState>()
+}
 fn seeded_dataset_sig() -> Signal<SeededDatasetState> {
     global::<SeededDatasetState>()
 }
@@ -424,6 +430,10 @@ fn take_engine() -> Option<Arc<Mutex<SearchEngine>>> {
 
 fn is_test_seeded() -> bool {
     test_seeded_sig().get_untracked().0
+}
+
+fn is_daemon_probe_suppressed() -> bool {
+    suppress_daemon_probe_sig().get_untracked().0
 }
 
 fn current_search_params() -> crate::goz::SearchParams {
@@ -607,6 +617,7 @@ pub fn seed_results_for_test(
     bento::shell::init_autostart_for_test(false);
     batch(|| {
         test_seeded_sig().set(TestSeededState(true));
+        suppress_daemon_probe_sig().set(SuppressDaemonProbeState(false));
         seeded_dataset_sig().set(SeededDatasetState(Some(items)));
         daemon_conn_sig().set(DaemonConnState(DaemonUiState::Connected {
             server,
@@ -634,6 +645,7 @@ pub fn seed_offline_for_test(service_state: DaemonServiceState) {
     bento::shell::init_autostart_for_test(false);
     batch(|| {
         test_seeded_sig().set(TestSeededState(true));
+        suppress_daemon_probe_sig().set(SuppressDaemonProbeState(false));
         seeded_dataset_sig().set(SeededDatasetState(None));
         daemon_conn_sig().set(DaemonConnState(DaemonUiState::Offline(service_state)));
         daemon_status_sig().set(DaemonStatusState(None));
@@ -653,6 +665,41 @@ pub fn seed_offline_for_test(service_state: DaemonServiceState) {
 #[doc(hidden)]
 pub fn update_daemon_status_for_test(status: DaemonStatus) {
     set_daemon_status(status);
+}
+
+/// Seeds a connected non-seeded daemon state so headless tests can exercise the real
+/// [`SearchEngine`] dispatch & debounce pipeline without host SCM/pipe probes.
+#[doc(hidden)]
+pub fn seed_connected_live_engine_for_test() {
+    bento::shell::init_autostart_for_test(false);
+    batch(|| {
+        test_seeded_sig().set(TestSeededState(false));
+        suppress_daemon_probe_sig().set(SuppressDaemonProbeState(true));
+        seeded_dataset_sig().set(SeededDatasetState(None));
+        daemon_conn_sig().set(DaemonConnState(DaemonUiState::Connected {
+            server: "gozd 0.7.1".to_owned(),
+            ready: true,
+            version_matches: true,
+            supports_watch: true,
+            features: vec!["watch".to_owned()],
+        }));
+        daemon_status_sig().set(DaemonStatusState(None));
+        results_sig().set(ResultsState(Vec::new()));
+        total_matches_sig().set(TotalMatches(0));
+        total_size_sig().set(TotalSize(None));
+        truncated_sig().set(TruncatedState(false));
+        elapsed_ms_sig().set(ElapsedMs(None));
+        volumes_incomplete_sig().set(VolumesIncomplete(false));
+        metadata_pending_sig().set(MetadataPending(false));
+        query_error_sig().set(QueryError(None));
+        selected_index_sig().set(SelectedIndex(None));
+    });
+}
+
+/// Returns the latest recorded search generation ID reactively for headless assertions.
+#[doc(hidden)]
+pub fn search_generation_for_test() -> u64 {
+    search_gen_sig().get().0
 }
 
 fn refresh_seeded_results() {
@@ -710,6 +757,33 @@ fn matches_category(item: &ResultItem, category: FileCategory) -> bool {
     }
 }
 
+fn glob_match(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    let (mut pi, mut ti) = (0, 0);
+    let (mut star_p, mut star_t) = (None, 0);
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star_p = Some(pi);
+            star_t = ti;
+            pi += 1;
+        } else if let Some(sp) = star_p {
+            pi = sp + 1;
+            star_t += 1;
+            ti = star_t;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
 fn matches_seeded_query(item: &ResultItem, query: &str, match_case: bool) -> bool {
     let trimmed = query.trim();
     if trimmed.is_empty() {
@@ -717,6 +791,15 @@ fn matches_seeded_query(item: &ResultItem, query: &str, match_case: bool) -> boo
     }
     let (_, name) = split_path(&item.path);
     for token in trimmed.split_whitespace() {
+        if token.eq_ignore_ascii_case("folder:") {
+            if !item.is_dir {
+                return false;
+            }
+            continue;
+        }
+        if token.eq_ignore_ascii_case("regex:") {
+            continue;
+        }
         if let Some(ext_spec) = token.strip_prefix("ext:") {
             let exts: Vec<&str> = ext_spec.split(';').filter(|s| !s.is_empty()).collect();
             let file_ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
@@ -741,6 +824,22 @@ fn matches_seeded_query(item: &ResultItem, query: &str, match_case: bool) -> boo
             continue;
         }
         let needle = token.trim_matches('"');
+        if needle.contains('*') || needle.contains('?') {
+            let target = if needle.contains('\\') || needle.contains('/') {
+                item.path.as_str()
+            } else {
+                name
+            };
+            let hit = if match_case {
+                glob_match(needle, target)
+            } else {
+                glob_match(&needle.to_ascii_lowercase(), &target.to_ascii_lowercase())
+            };
+            if !hit {
+                return false;
+            }
+            continue;
+        }
         let hit = if match_case {
             item.path.contains(needle)
         } else {
@@ -803,6 +902,17 @@ pub fn set_query(next: impl Into<String>) {
     }
     query_sig().set(QueryText(next));
     trigger_search(true);
+}
+
+/// Fills the query from the syntax help modal, closes the modal, and triggers an
+/// immediate search without typing debounce.
+pub fn apply_syntax_example(sample: impl Into<String>) {
+    let next = sample.into();
+    batch(|| {
+        query_sig().set(QueryText(next));
+        syntax_help_open_sig().set(SyntaxHelpOpen(false));
+    });
+    trigger_search(false);
 }
 
 pub fn clear_query() {

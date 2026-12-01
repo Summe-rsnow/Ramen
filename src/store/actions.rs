@@ -9,10 +9,10 @@ use bento::updater::{check_latest_release, UpdateStatus};
 use nsh_core::prelude::*;
 
 use super::{
-    apply_search_outcome, current_engine, current_search_params, ensure_engine, is_service_busy,
-    is_test_seeded, is_update_checking, notices, record_generation, set_daemon_connection,
-    set_daemon_status, set_query_error, set_service_busy, set_update_status, take_engine,
-    SearchRow,
+    apply_search_outcome, current_engine, current_search_params, ensure_engine,
+    is_daemon_probe_suppressed, is_service_busy, is_test_seeded, is_update_checking, notices,
+    record_generation, set_daemon_connection, set_daemon_status, set_query_error,
+    set_service_busy, set_update_status, take_engine, SearchRow,
 };
 use crate::goz::{
     install_or_upgrade_service, installed_gozd_path, locate_gozd_binary, require_gozd_binary,
@@ -37,7 +37,7 @@ fn cancel_pending_search_timer() {
 /// seeded deterministic test data, polling is skipped so host SCM/daemon state cannot
 /// overwrite headless UI tests.
 pub fn start_engine_poller() {
-    if is_test_seeded() {
+    if is_test_seeded() || is_daemon_probe_suppressed() {
         return;
     }
 
@@ -86,13 +86,18 @@ pub fn shutdown_engine() {
 }
 
 /// Schedules a search after a 35ms typing debounce, cancelling any older pending timer.
+///
+/// Spawned under [`Owner::detached`] so closing a transient `when(...)` modal or popover
+/// right after updating the query never cancels the pending debounce timer.
 pub fn schedule_search() {
     cancel_pending_search_timer();
-    let task = set_timeout(Duration::from_millis(35), || {
-        PENDING_SEARCH_TIMER.with(|cell| {
-            *cell.borrow_mut() = None;
-        });
-        submit_search_immediate();
+    let task = Owner::detached().run(|| {
+        set_timeout(Duration::from_millis(35), || {
+            PENDING_SEARCH_TIMER.with(|cell| {
+                *cell.borrow_mut() = None;
+            });
+            submit_search_immediate();
+        })
     });
     PENDING_SEARCH_TIMER.with(|cell| {
         *cell.borrow_mut() = Some(task);
@@ -147,38 +152,40 @@ pub fn install_or_upgrade_service_action() {
         None,
     );
 
-    spawn(async move {
-        let outcome = blocking(move || {
-            let gozd_exe = require_gozd_binary()?;
-            install_or_upgrade_service(&gozd_exe)
-        })
-        .await;
+    Owner::detached().run(|| {
+        spawn(async move {
+            let outcome = blocking(move || {
+                let gozd_exe = require_gozd_binary()?;
+                install_or_upgrade_service(&gozd_exe)
+            })
+            .await;
 
-        match outcome {
-            Ok(Ok(())) => {
-                set_service_busy(false, None, None);
-                notices().notify_ok("goz v0.7.1 索引服务已安装并启动");
-                if !is_test_seeded() {
-                    ensure_engine().lock().probe_daemon();
-                    // Give the newly started daemon a short window to create its named pipe if still warming up.
-                    timer(Duration::from_millis(600)).await;
-                    if !super::daemon_state_untracked().is_connected() {
-                        if let Some(engine) = current_engine() {
-                            engine.lock().probe_daemon();
+            match outcome {
+                Ok(Ok(())) => {
+                    set_service_busy(false, None, None);
+                    notices().notify_ok("goz v0.7.1 索引服务已安装并启动");
+                    if !is_test_seeded() {
+                        ensure_engine().lock().probe_daemon();
+                        // Give the newly started daemon a short window to create its named pipe if still warming up.
+                        timer(Duration::from_millis(600)).await;
+                        if !super::daemon_state_untracked().is_connected() {
+                            if let Some(engine) = current_engine() {
+                                engine.lock().probe_daemon();
+                            }
                         }
                     }
                 }
+                Ok(Err(err)) => {
+                    set_service_busy(false, None, Some(err.clone()));
+                    notices().notify_bad(format!("安装或升级服务失败：{err}"));
+                }
+                Err(err) => {
+                    let msg = err.to_string();
+                    set_service_busy(false, None, Some(msg.clone()));
+                    notices().notify_bad(format!("服务任务异常：{msg}"));
+                }
             }
-            Ok(Err(err)) => {
-                set_service_busy(false, None, Some(err.clone()));
-                notices().notify_bad(format!("安装或升级服务失败：{err}"));
-            }
-            Err(err) => {
-                let msg = err.to_string();
-                set_service_busy(false, None, Some(msg.clone()));
-                notices().notify_bad(format!("服务任务异常：{msg}"));
-            }
-        }
+        });
     });
 }
 
@@ -194,33 +201,35 @@ pub fn start_service_action() {
         None,
     );
 
-    spawn(async move {
-        let outcome = blocking(start_service).await;
+    Owner::detached().run(|| {
+        spawn(async move {
+            let outcome = blocking(start_service).await;
 
-        match outcome {
-            Ok(Ok(())) => {
-                set_service_busy(false, None, None);
-                notices().notify_ok("goz 索引服务已启动");
-                if !is_test_seeded() {
-                    ensure_engine().lock().probe_daemon();
-                    timer(Duration::from_millis(600)).await;
-                    if !super::daemon_state_untracked().is_connected() {
-                        if let Some(engine) = current_engine() {
-                            engine.lock().probe_daemon();
+            match outcome {
+                Ok(Ok(())) => {
+                    set_service_busy(false, None, None);
+                    notices().notify_ok("goz 索引服务已启动");
+                    if !is_test_seeded() {
+                        ensure_engine().lock().probe_daemon();
+                        timer(Duration::from_millis(600)).await;
+                        if !super::daemon_state_untracked().is_connected() {
+                            if let Some(engine) = current_engine() {
+                                engine.lock().probe_daemon();
+                            }
                         }
                     }
                 }
+                Ok(Err(err)) => {
+                    set_service_busy(false, None, Some(err.clone()));
+                    notices().notify_bad(format!("启动服务失败：{err}"));
+                }
+                Err(err) => {
+                    let msg = err.to_string();
+                    set_service_busy(false, None, Some(msg.clone()));
+                    notices().notify_bad(format!("启动任务异常：{msg}"));
+                }
             }
-            Ok(Err(err)) => {
-                set_service_busy(false, None, Some(err.clone()));
-                notices().notify_bad(format!("启动服务失败：{err}"));
-            }
-            Err(err) => {
-                let msg = err.to_string();
-                set_service_busy(false, None, Some(msg.clone()));
-                notices().notify_bad(format!("启动任务异常：{msg}"));
-            }
-        }
+        });
     });
 }
 
@@ -236,34 +245,36 @@ pub fn uninstall_service_action() {
         None,
     );
 
-    spawn(async move {
-        let outcome = blocking(move || {
-            let exe = installed_gozd_path()
-                .filter(|p| p.is_file())
-                .or_else(locate_gozd_binary)
-                .unwrap_or_else(PathBuf::new);
-            uninstall_service(&exe)
-        })
-        .await;
+    Owner::detached().run(|| {
+        spawn(async move {
+            let outcome = blocking(move || {
+                let exe = installed_gozd_path()
+                    .filter(|p| p.is_file())
+                    .or_else(locate_gozd_binary)
+                    .unwrap_or_else(PathBuf::new);
+                uninstall_service(&exe)
+            })
+            .await;
 
-        match outcome {
-            Ok(Ok(())) => {
-                set_service_busy(false, None, None);
-                notices().notify_ok("已卸载 goz 索引服务");
-                if !is_test_seeded() {
-                    ensure_engine().lock().probe_daemon();
+            match outcome {
+                Ok(Ok(())) => {
+                    set_service_busy(false, None, None);
+                    notices().notify_ok("已卸载 goz 索引服务");
+                    if !is_test_seeded() {
+                        ensure_engine().lock().probe_daemon();
+                    }
+                }
+                Ok(Err(err)) => {
+                    set_service_busy(false, None, Some(err.clone()));
+                    notices().notify_bad(format!("卸载服务失败：{err}"));
+                }
+                Err(err) => {
+                    let msg = err.to_string();
+                    set_service_busy(false, None, Some(msg.clone()));
+                    notices().notify_bad(format!("卸载任务异常：{msg}"));
                 }
             }
-            Ok(Err(err)) => {
-                set_service_busy(false, None, Some(err.clone()));
-                notices().notify_bad(format!("卸载服务失败：{err}"));
-            }
-            Err(err) => {
-                let msg = err.to_string();
-                set_service_busy(false, None, Some(msg.clone()));
-                notices().notify_bad(format!("卸载任务异常：{msg}"));
-            }
-        }
+        });
     });
 }
 
@@ -300,8 +311,10 @@ pub fn check_for_updates() {
     }
     set_update_status(UpdateStatus::Checking);
 
-    spawn(async move {
-        let result = check_latest_release(crate::APP_META, None).await;
-        set_update_status(UpdateStatus::from(result));
+    Owner::detached().run(|| {
+        spawn(async move {
+            let result = check_latest_release(crate::APP_META, None).await;
+            set_update_status(UpdateStatus::from(result));
+        });
     });
 }

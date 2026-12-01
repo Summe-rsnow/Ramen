@@ -460,8 +460,8 @@ pub fn confirm_uninstall_overlay() -> impl IntoElement {
 }
 
 /// Search syntax quick-reference modal dialog with one-click example insertion.
-pub fn syntax_help_overlay() -> impl IntoElement {
-    when(store::syntax_help_open, || {
+pub fn syntax_help_overlay(search_input_ref: ElementRef) -> impl IntoElement {
+    when(store::syntax_help_open, move || {
         let close = || store::set_syntax_help_open(false);
         let examples: [(&'static str, &'static str); 8] = [
             ("*.rs", "通配符匹配文件扩展名（如所有 Rust 源码）"),
@@ -519,8 +519,10 @@ pub fn syntax_help_overlay() -> impl IntoElement {
                                         .text_color(move || theme().foreground),
                                 )
                                 .child(action_sm(ButtonKind::Secondary, syntax, move || {
-                                    store::set_query(sample.clone());
-                                    store::set_syntax_help_open(false);
+                                    let end = sample.encode_utf16().count() as u32;
+                                    store::apply_syntax_example(sample.clone());
+                                    search_input_ref.focus();
+                                    search_input_ref.set_selection(end, end);
                                 }))
                         })),
                 )

@@ -2,9 +2,9 @@
 
 ## 1. Product Purpose & Targets
 
-**Ramen** is an ultra-fast native desktop file search utility (an Everything replacement powered by the [`goz`](https://github.com/mustafaahci/goz) NTFS MFT + USN journal daemon `v0.7.1`), built on **Native Shell (NSH 0.7.1)** and the shared **`Bento`** UI/desktop toolkit (`bento`).
+**Ramen** is an ultra-fast native desktop file search utility (an Everything replacement powered by the [`goz`](https://github.com/mustafaahci/goz) NTFS MFT + USN journal daemon `v0.7.1`), built on **Native Shell (NSH 0.7.2)** and the shared **`Bento`** UI/desktop toolkit (`bento` `v1.4.0`).
 
-- **Primary target**: Windows desktop (`bento::shell::desktop_window`, Window Model v2 `Target::Own`, `minSize: 820x540`, native hidden `48px` title bar, system tray with `restore_and_focus_window`, optional global summon hotkey, pointer + keyboard-first workflow).
+- **Primary target**: Windows desktop (`bento::shell::desktop_window`, Window Model v2 `Target::Own`, `minSize: 820x540`, native hidden `48px` title bar, `--silent` OS autostart in tray, system tray + `on_reopen` + `restore_and_focus_window`, optional global summon hotkey, pointer + keyboard-first workflow).
 - **Secondary compatibility**: macOS and Linux desktop builds compile cleanly and display a clear platform-support state explaining that NTFS MFT indexing via `gozd` is Windows-only.
 - **Visual family**: Shares the `Bento` / `Wonton` / `Sundae` desktop family design language — quiet, high-contrast Light & Dark semantic tokens (`theme.json`), `0.5rem` (`8px`) base radius, crisp hairlines, stable alignment spines, and virtualized result rows (`virtual_list`) for zero-jank browsing across tens of thousands of instant file matches.
 
@@ -47,7 +47,7 @@ All colors in presentation code are consumed strictly via `nsh_base::theme()` an
 
 ```text
 +-----------------------------------------------------------------------------------+
-| [logo-mark.svg] Ramen [v1.0.0]   [● Live · 1.24M items]   [⚙][ⓘ] | [S/L/D] [_][O][X] |  48px Hidden Title Bar
+| [logo-mark.svg] Ramen [v1.3.0]   [● Live · 1.24M items]   [⚙][ⓘ] | [S/L/D] [_][O][X] |  48px Hidden Title Bar
 +-----------------------------------------------------------------------------------+
 | [ 🔍 Search files, folders, or goz syntax (ext:rs size:>1mb)... ] [Aa] [Sort ▾]  |  Search Toolbar
 | (All) (Folders) (Documents) (Images) (Videos) (Audio) (Archives) (Code) [Scope ×] |  Filter Chips
@@ -71,7 +71,7 @@ All colors in presentation code are consumed strictly via `nsh_base::theme()` an
 ### Core Surface Specifications
 
 1. **Title Bar (`48px` hidden native bar via `bento::shell::title_bar_shell`)**:
-   - Left: `logo-mark.svg` (`22px`), `Ramen`, clickable `v1.0.0` badge opening About.
+   - Left: `logo-mark.svg` (`22px`), `Ramen`, clickable `v1.3.0` badge opening About.
    - Center: Compact daemon health pill (`Live`, `Bootstrapping`, or `Offline`) showing live state via icon/dot + explicit text (never color alone).
    - Right: `bento::shell::title_bar_right_with_theme` hosting Settings icon button, About icon button, `toolbar_separator()`, and `System / Light / Dark` theme segmented switcher at the far right before native window captions.
 
@@ -81,7 +81,7 @@ All colors in presentation code are consumed strictly via `nsh_base::theme()` an
      - Clear (`×`) button when query is non-empty.
      - Case-sensitivity toggle (`Aa` — `match_case`), with persistent `selected` fill.
      - Sort mode menu/cycle (`Name`, `Path`, `Size`, `Date Modified` + `Asc`/`Desc` direction).
-     - Subtle syntax help trigger (`?`) opening an anchored popover documenting `goz` query syntax (`ext:`, `size:>10mb`, `dm:today`, `folder:`, `path:`, quotes, `!` negation).
+     - Subtle syntax help trigger (`?`) opening the `goz` query syntax reference modal (`modal_dialog`, documenting `*.rs`, `folder:`, `ext:pdf;docx`, `size:>10mb`, `dm:today`, `regex:`, `!exclude`, `C:\path\`). Clicking any example atomically updates the query, closes the modal, dispatches an immediate search, and focuses the search input with the caret at the end.
    - Keystroke updates bump an atomic query generation counter and dispatch via `SearchEngine` on a dedicated worker thread, cancelling obsolete pending requests so typing stays instantaneous.
 
 3. **Filter Chips Row**:
@@ -118,7 +118,7 @@ All colors in presentation code are consumed strictly via `nsh_base::theme()` an
      - Window & Tray section: Close behavior radio group (`Ask`, `Minimize to Tray`, `Exit`).
      - Background Index Service (`gozd v0.7.1`) section: Service state badge, `Start` / `Install or Repair` button, and destructive `Uninstall Service…` button (opens `Confirm Uninstall` dialog).
    - **Confirm Uninstall Service** (`confirm_dialog`): Names `goz` Windows service and `Program Files\goz\gozd.exe`; `Cancel` + destructive `Uninstall`.
-   - **Confirm Close** (`bento::shell::confirm_close_dialog`) & **About / Update** (`modal_dialog`).
+   - **Syntax Help** (`modal_dialog`), **Confirm Close** (`bento::shell::confirm_close_dialog`), & **About / Update** (`modal_dialog`).
 
 7. **Bottom Status Bar (`28px` height)**:
    - Full-width footer strip (`theme().sidebar` background, `1px` top `theme().border`, `px_4`).
@@ -150,9 +150,9 @@ Matches `bento::ui` shared motion constants aligned with NSH Design Guides:
 | **Filter Chips (`views/search.rs`)** | Category chip selection switch (`All` / `Folders` / `Documents` / ...) | Selected surface fill + foreground transition (`fast`, ease-in-out); chip press scale `0.97` (`fast`) | Instant fill swap, no scale | [ ] |
 | **Result Rows (`virtual_list`)** | Row hover, press, and keyboard selection change | `.hover()` wash (`instant`) + `.active()` / `.selected()` fill (`instant`). Rows **never scale** | Instant fill swap | [ ] |
 | **Result Rows (`virtual_list`)** | Search typing, sorting, live Watch refresh, cell recycling | Intentionally **no row enter/exit wave** on search updates so rapid keystrokes across 10,000+ rows remain zero-jank | N/A (always instant) | [ ] |
-| **Popovers & Context Menu** | Sort menu, syntax help popover, row right-click `ContextMenu` | `popupStartingStyle` / `popupEndingStyle`: scale `0.97 -> 1.0` + fade (`fast` open, `instant` close) anchored to trigger | Instant appear/dismiss | [ ] |
+| **Popovers & Context Menu** | Sort menu, row right-click `ContextMenu` | `popupStartingStyle` / `popupEndingStyle`: scale `0.97 -> 1.0` + fade (`fast` open, `instant` close) anchored to trigger | Instant appear/dismiss | [ ] |
 | **Service Onboarding Card** | Appear / swap with result list when service state transitions | Conditional mount (`when`) + button disabled/loading state label swap during download/UAC | Instant swap; static progress label | [ ] |
-| **Modal Dialogs (`dialogs.rs`)** | Settings, Confirm Uninstall, Confirm Close, About | `bento::ui::modal_dialog` scrim opacity fade + dialog rise `8pt` (`slow` enter, `fast` exit) | Instant appear/dismiss | [ ] |
+| **Modal Dialogs (`dialogs.rs`)** | Settings, Syntax Help, Confirm Uninstall, Confirm Close, About | `bento::ui::modal_dialog` scrim opacity fade + dialog rise `8pt` (`slow` enter, `fast` exit) | Instant appear/dismiss | [ ] |
 | **Notice Toast (`shell.rs`)** | File path copied / Service started / Error toast (3s / 6s) | `bento::ui::notice_toast` bottom-edge floating reveal (`base`, ease-out) | Instant appear/dismiss | [ ] |
 | **Loading / Indexing** | Volume bootstrapping, MFT scan, or `gozd.exe` download | Title/status bar text + warning/info badge (`Bootstrapping…`, `Downloading gozd…`); no spinning CPU shader loop | Static status label | [ ] |
 | **Drag / Swipe / Shaders** | None on Ramen screens | N/A (Ramen has no drag-reorder lists, swipe gestures, or continuous GPU shaders) | N/A | [ ] |

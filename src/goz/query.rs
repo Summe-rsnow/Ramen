@@ -214,6 +214,46 @@ mod tests {
     }
 
     #[test]
+    fn syntax_help_examples_parse_cleanly_in_goz_core() {
+        use goz_core::query::{DateOrder, LocalClock, parse_query_at};
+
+        struct FixedClock;
+        impl LocalClock for FixedClock {
+            fn now(&self) -> i64 {
+                134_000_000_000_000_000
+            }
+            fn to_local(&self, utc: i64) -> Option<i64> {
+                Some(utc)
+            }
+            fn to_utc(&self, local: i64) -> Option<i64> {
+                Some(local)
+            }
+            fn week_start(&self) -> u8 {
+                0
+            }
+            fn date_order(&self) -> DateOrder {
+                DateOrder::YearMonthDay
+            }
+        }
+
+        let clock = FixedClock;
+        for sample in [
+            "*.rs",
+            "folder:",
+            "ext:pdf;docx",
+            "size:>10mb",
+            "dm:today",
+            "regex:",
+            "!exclude",
+            r"C:\path\",
+        ] {
+            parse_query_at(sample, false, &clock).unwrap_or_else(|e| {
+                panic!("syntax help example '{sample}' failed to parse in goz-core: {e}")
+            });
+        }
+    }
+
+    #[test]
     fn split_path_handles_windows_unc_unix_and_roots() {
         assert_eq!(split_path(r"C:\src\main.rs"), (r"C:\src", "main.rs"));
         assert_eq!(split_path(r"C:\main.rs"), (r"C:\", "main.rs"));

@@ -9,13 +9,14 @@
 use bento::hotkey::{bind_global_hotkey, toggle_window_visibility};
 use bento::shell::{
     about_icon_button, autostart_tray_item, bind_close_handler, close_behavior_submenu,
-    confirm_close_dialog, remember_window_placement, restore_and_focus_window,
-    save_window_placement, title_bar_autostart_toggle, title_bar_brand_clickable,
-    title_bar_right_with_theme, title_bar_shell, CloseBehavior, DEFAULT_WINDOW_PLACEMENT_KEY,
+    confirm_close_dialog, register_quit_cleanup, remember_window_placement,
+    restore_and_focus_window, save_window_placement, title_bar_autostart_toggle,
+    title_bar_brand_clickable, title_bar_right_with_theme, title_bar_shell, CloseBehavior,
+    DEFAULT_WINDOW_PLACEMENT_KEY,
 };
 use nsh_base::theme;
 use nsh_core::element::desktop::{
-    current_window, on_app_quit, quit, set_tray, tray, MenuItem, WindowRef,
+    current_window, on_reopen, quit, set_tray, tray, MenuItem, WindowRef,
 };
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
@@ -60,10 +61,7 @@ pub fn screen() -> impl IntoElement {
     // Background SearchEngine event poller (32ms) and floating notice auto-dismiss
     store::start_engine_poller();
     store::notices().install_auto_dismiss();
-    on_app_quit(|| {
-        store::shutdown_engine();
-        std::future::ready(())
-    });
+    register_quit_cleanup(store::shutdown_engine);
     cleanup(store::shutdown_engine);
 
     // Intercept close button according to user's CloseBehavior preference
@@ -89,6 +87,13 @@ pub fn screen() -> impl IntoElement {
             || store::syntax_help_open()
             || store::uninstall_confirm_open()
     };
+
+    // Focus the search bar when singleInstance reopen restores the window (e.g. from silent tray launch)
+    on_reopen(move || {
+        if !untracked(any_dialog_open_untracked) {
+            search_input_ref.focus();
+        }
+    });
 
     // Global in-window shortcuts
     on_key_with(
@@ -234,7 +239,7 @@ pub fn screen() -> impl IntoElement {
         // Modal overlays (later items sit above earlier items)
         .child(dialogs::about_dialog_overlay())
         .child(dialogs::settings_dialog_overlay())
-        .child(dialogs::syntax_help_overlay())
+        .child(dialogs::syntax_help_overlay(search_input_ref))
         .child(dialogs::confirm_uninstall_overlay())
         .child(when(
             move || close_confirm_open.get(),
