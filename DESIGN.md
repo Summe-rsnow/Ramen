@@ -2,7 +2,7 @@
 
 ## 1. Product Purpose & Targets
 
-**Ramen** is an ultra-fast native desktop file search utility (an Everything replacement powered by the [`goz`](https://github.com/mustafaahci/goz) NTFS MFT + USN journal daemon `v0.7.2`), built on **Native Shell (NSH 0.7.2)** and the shared **`Bento`** UI/desktop toolkit (`bento` `v1.4.0`).
+**Ramen** is an ultra-fast native desktop file search utility (an Everything replacement powered by the [`goz`](https://github.com/mustafaahci/goz) NTFS MFT + USN journal daemon `v0.7.2`), built on **Native Shell (NSH 0.8.0)** and the shared **`Bento`** UI/desktop toolkit (`bento` `v1.11.0`).
 
 - **Primary target**: Windows desktop (`bento::shell::desktop_window`, Window Model v2 `Target::Own`, `minSize: 820x540`, native hidden `48px` title bar, `--silent` OS autostart in tray, system tray + `on_reopen` + `restore_and_focus_window`, optional global summon hotkey, pointer + keyboard-first workflow).
 - **Secondary compatibility**: macOS and Linux desktop builds compile cleanly and display a clear platform-support state explaining that NTFS MFT indexing via `gozd` is Windows-only.
@@ -47,7 +47,7 @@ All colors in presentation code are consumed strictly via `nsh_base::theme()` an
 
 ```text
 +-----------------------------------------------------------------------------------+
-| [logo-mark.svg] Ramen [v1.3.0]   [● Live · 1.24M items]   [⚙][ⓘ] | [S/L/D] [_][O][X] |  48px Hidden Title Bar
+| [logo-mark.svg] Ramen [v1.4.0]   [● Live · 1.24M items]   [⚙][ⓘ] | [S/L/D] [_][O][X] |  48px Hidden Title Bar
 +-----------------------------------------------------------------------------------+
 | [ 🔍 Search files, folders, or goz syntax (ext:rs size:>1mb)... ] [Aa] [Sort ▾]  |  Search Toolbar
 | (All) (Folders) (Documents) (Images) (Videos) (Audio) (Archives) (Code) [Scope ×] |  Filter Chips
@@ -71,7 +71,7 @@ All colors in presentation code are consumed strictly via `nsh_base::theme()` an
 ### Core Surface Specifications
 
 1. **Title Bar (`48px` hidden native bar via `bento::shell::title_bar_shell`)**:
-   - Left: `logo-mark.svg` (`22px`), `Ramen`, clickable `v1.3.0` badge opening About.
+   - Left: `logo-mark.svg` (`22px`), `Ramen`, clickable `v1.4.0` badge opening About.
    - Center: Compact daemon health pill (`Live`, `Bootstrapping`, or `Offline`) showing live state via icon/dot + explicit text (never color alone).
    - Right: `bento::shell::title_bar_right_with_theme` hosting Settings icon button, About icon button, `toolbar_separator()`, and `System / Light / Dark` theme segmented switcher at the far right before native window captions.
 
@@ -112,13 +112,13 @@ All colors in presentation code are consumed strictly via `nsh_base::theme()` an
      - Primary button (`Install & Start Service` / `Start Service` / `Upgrade Service`) uses `bento::ui::action_busy` (disabled + screen-reader busy state with inline progress label) while downloading, verifying SHA-256, or awaiting UAC elevation.
      - Retry / Refresh Status secondary button and clear inline error text if UAC is cancelled or network download fails.
 
-6. **Dialogs**:
-   - **Settings Dialog** (`modal_dialog`, `width: 480px`):
+6. **Dialogs (`dialogs.rs`)**:
+   - **Settings Dialog** (`modal_dialog`, `width: 520px`, sections via `bento::ui::settings::{section_title_with_icon, setting_row, close_behavior_selector}`):
      - Global Hotkey section: Toggle switch + shortcut input field + live `HotkeyStatus` badge (`Registered`, `Conflict`, `Invalid`, `Disabled`).
-     - Window & Tray section: Close behavior radio group (`Ask`, `Minimize to Tray`, `Exit`).
+     - Window & Tray section: Close behavior segmented selector (`Ask`, `Minimize to Tray`, `Exit`) and `goz` Watch auto-refresh toggle switch.
      - Background Index Service (`gozd v0.7.2`) section: Service state badge, `Start` / `Install or Repair` button, and destructive `Uninstall Service…` button (opens `Confirm Uninstall` dialog).
    - **Confirm Uninstall Service** (`confirm_dialog`): Names `goz` Windows service and `Program Files\goz\gozd.exe`; `Cancel` + destructive `Uninstall`.
-   - **Syntax Help** (`modal_dialog`), **Confirm Close** (`bento::shell::confirm_close_dialog`), & **About / Update** (`modal_dialog`).
+   - **Syntax Help** (`modal_dialog`), **Confirm Close** (`bento::shell::confirm_close_dialog`), & **About / Update** (`bento::updater::about_dialog` + `trigger_update_check`).
 
 7. **Bottom Status Bar (`28px` height)**:
    - Full-width footer strip (`theme().sidebar` background, `1px` top `theme().border`, `px_4`).

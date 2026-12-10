@@ -192,6 +192,13 @@ fn app_shell_renders_titlebar_order_theme_and_dialogs() -> Result<(), String> {
     assert!(app.screen().shows("后台索引服务 (gozd v0.7.2)"));
     assert!(app.screen().shows("安装 / 升级 goz v0.7.2"));
 
+    // Verify close_behavior_selector and auto_refresh toggle update cleanly
+    app.press("最小化到托盘")?;
+    app.press("直接退出应用")?;
+    app.press("每次询问")?;
+    app.press("label:文件变化时自动刷新")?;
+    app.press("label:文件变化时自动刷新")?;
+
     app.press("关闭")?;
     app.wait_for_gone("设置与服务", Duration::from_secs(2))?;
 
@@ -296,10 +303,11 @@ fn seeded_search_filter_sort_mismatch_selection_and_context_menu() -> Result<(),
     app.press("按名称排序")?;
     assert!(app.screen().shows("6 项"));
 
-    // Select a row directly and copy full path via Mod+C
+    // Select a row directly and copy full path via Mod+C (verifies ClipboardWrite toast)
     app.press(r"label:C:\repo\src\main.rs")?;
     app.press_key("mod+c")?;
     assert_eq!(app.screen().clipboard(), Some(r"C:\repo\src\main.rs"));
+    app.wait_for(r"已复制路径：C:\repo\src\main.rs")?;
 
     // Keyboard down navigation advances selection to the next sorted row
     app.press_key("down")?;
@@ -778,49 +786,8 @@ fn syntax_help_click_and_closing_modal_debounce_dispatch_live_search_engine() ->
     Ok(())
 }
 
-struct TestMemoryStorage {
-    entries: std::sync::Mutex<std::collections::BTreeMap<String, String>>,
-}
-
-impl TestMemoryStorage {
-    fn seeded(pairs: impl IntoIterator<Item = (&'static str, String)>) -> std::sync::Arc<Self> {
-        let map = pairs
-            .into_iter()
-            .map(|(k, v)| (k.to_owned(), v))
-            .collect();
-        std::sync::Arc::new(Self {
-            entries: std::sync::Mutex::new(map),
-        })
-    }
-
-    fn get(&self, key: &str) -> Option<String> {
-        self.entries.lock().unwrap().get(key).cloned()
-    }
-}
-
-impl nsh_core::storage::StorageBackend for TestMemoryStorage {
-    fn load(&self) -> Result<std::collections::BTreeMap<String, String>, String> {
-        Ok(self.entries.lock().unwrap().clone())
-    }
-
-    fn write(&self, change: nsh_core::storage::StorageChange) -> Result<(), String> {
-        use nsh_core::storage::StorageChange;
-        let mut entries = self.entries.lock().unwrap();
-        match change {
-            StorageChange::Set(k, v) => {
-                entries.insert(k, v);
-            }
-            StorageChange::Remove(k) => {
-                entries.remove(&k);
-            }
-            StorageChange::Clear => entries.clear(),
-        }
-        Ok(())
-    }
-}
-
 fn setup_ramen_core(
-    storage: std::sync::Arc<TestMemoryStorage>,
+    storage: std::sync::Arc<bento::testing::MemoryStorage>,
 ) -> nsh_core::Core<nsh_core::ApproxTextEngine> {
     use nsh_core::element::Environment;
     use nsh_core::{ApproxTextEngine, Core};
@@ -936,7 +903,8 @@ fn silent_autostart_starts_hidden_in_tray_preserves_placement_and_reopen_focuses
         Bounds::new(Point::new(px(140.0), px(90.0)), Size::new(px(1080.0), px(700.0))),
     );
     let saved_json = serde_json::to_string(&saved).unwrap();
-    let storage = TestMemoryStorage::seeded([(DEFAULT_WINDOW_PLACEMENT_KEY, saved_json.clone())]);
+    let storage =
+        bento::testing::MemoryStorage::seeded([(DEFAULT_WINDOW_PLACEMENT_KEY, saved_json.clone())]);
 
     let mut core = setup_ramen_core(storage.clone());
     core.mount_root(&CoreRoot::of::<SilentStartupRamenApp>());
@@ -1005,7 +973,7 @@ fn normal_launch_does_not_hide_main_window() {
     use nsh_core::desktop::WindowRequest;
     use nsh_core::element::Root as CoreRoot;
 
-    let storage = TestMemoryStorage::seeded([]);
+    let storage = bento::testing::MemoryStorage::new();
     let mut core = setup_ramen_core(storage);
     core.mount_root(&CoreRoot::of::<NormalStartupRamenApp>());
     let initial = core.commit().unwrap();
@@ -1020,4 +988,37 @@ fn normal_launch_does_not_hide_main_window() {
         has_tray_install(&initial),
         "normal launch must still install the system tray"
     );
+}
+
+#[test]
+fn escape_dismisses_nested_confirm_before_settings_and_supports_reduce_motion() -> Result<(), String>
+{
+    let mut cfg = EngineConfig::new(Root::of::<SeededWorkspaceApp>());
+    cfg.viewport = Size::new(Points(1040.0), Points(680.0));
+    cfg.environment.os = Os::Windows;
+    cfg.environment.idiom = Idiom::Desktop;
+    cfg.environment.reduce_motion = true;
+    let mut app = Headless::start(cfg).map_err(|e| e.to_string())?;
+    app.wait_for("main.rs")?;
+
+    // Verify filter chip & modal lifecycle under reduce_motion = true
+    app.press("id:category-filters >> 代码")?;
+    app.wait_for("3 项")?;
+    app.press("id:category-filters >> 代码")?; // toggle active non-All chip back to All
+    app.wait_for("6 项")?;
+
+    // Open Settings -> open Confirm Uninstall -> Escape dismisses Confirm Uninstall first
+    app.press_key("mod+,")?;
+    app.wait_for("设置与服务")?;
+    app.press("卸载服务…")?;
+    app.wait_for("确认卸载 goz 索引服务")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("确认卸载 goz 索引服务", Duration::from_secs(2))?;
+    assert!(app.screen().shows("设置与服务"));
+
+    // Second Escape closes Settings dialog
+    app.press_key("escape")?;
+    app.wait_for_gone("设置与服务", Duration::from_secs(2))?;
+
+    Ok(())
 }

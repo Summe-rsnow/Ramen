@@ -5,18 +5,21 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bento::updater::{check_latest_release, UpdateStatus};
+use bento::updater::trigger_update_check;
 use nsh_core::prelude::*;
 
-use super::{
-    apply_search_outcome, current_engine, current_search_params, ensure_engine,
-    is_daemon_probe_suppressed, is_service_busy, is_test_seeded, is_update_checking, notices,
-    record_generation, set_daemon_connection, set_daemon_status, set_query_error,
-    set_service_busy, set_update_status, take_engine, SearchRow,
+use super::daemon::{daemon_state_untracked, set_daemon_connection, set_daemon_status};
+use super::prefs::notices;
+use super::search::{apply_search_outcome, set_query_error};
+use super::state::{
+    SearchRow, current_engine, current_search_params, ensure_engine, is_daemon_probe_suppressed,
+    is_service_busy, is_test_seeded, record_generation, set_service_busy, take_engine,
+    update_status_sig,
 };
+use super::test_seed::refresh_seeded_results;
 use crate::goz::{
-    install_or_upgrade_service, installed_gozd_path, locate_gozd_binary, require_gozd_binary,
-    start_service, uninstall_service, EngineEvent,
+    EngineEvent, install_or_upgrade_service, installed_gozd_path, locate_gozd_binary,
+    require_gozd_binary, start_service, uninstall_service,
 };
 
 thread_local! {
@@ -108,10 +111,10 @@ pub fn schedule_search() {
 pub fn submit_search_immediate() {
     cancel_pending_search_timer();
     if is_test_seeded() {
-        super::refresh_seeded_results();
+        refresh_seeded_results();
         return;
     }
-    if !super::daemon_state_untracked().is_connected() {
+    if !daemon_state_untracked().is_connected() {
         return;
     }
 
@@ -124,11 +127,11 @@ pub fn submit_search_immediate() {
 /// Re-probes the daemon connection and refreshes daemon status and active search results.
 pub fn reconnect_or_refresh() {
     if is_test_seeded() {
-        super::refresh_seeded_results();
+        refresh_seeded_results();
         return;
     }
 
-    let connected = super::daemon_state_untracked().is_connected();
+    let connected = daemon_state_untracked().is_connected();
     let engine = ensure_engine();
     let guard = engine.lock();
     guard.probe_daemon();
@@ -166,12 +169,11 @@ pub fn install_or_upgrade_service_action() {
                     notices().notify_ok("goz v0.7.2 索引服务已安装并启动");
                     if !is_test_seeded() {
                         ensure_engine().lock().probe_daemon();
-                        // Give the newly started daemon a short window to create its named pipe if still warming up.
                         timer(Duration::from_millis(600)).await;
-                        if !super::daemon_state_untracked().is_connected() {
-                            if let Some(engine) = current_engine() {
-                                engine.lock().probe_daemon();
-                            }
+                        if !daemon_state_untracked().is_connected()
+                            && let Some(engine) = current_engine()
+                        {
+                            engine.lock().probe_daemon();
                         }
                     }
                 }
@@ -212,10 +214,10 @@ pub fn start_service_action() {
                     if !is_test_seeded() {
                         ensure_engine().lock().probe_daemon();
                         timer(Duration::from_millis(600)).await;
-                        if !super::daemon_state_untracked().is_connected() {
-                            if let Some(engine) = current_engine() {
-                                engine.lock().probe_daemon();
-                            }
+                        if !daemon_state_untracked().is_connected()
+                            && let Some(engine) = current_engine()
+                        {
+                            engine.lock().probe_daemon();
                         }
                     }
                 }
@@ -298,23 +300,28 @@ pub fn reveal_entry(row: &SearchRow) {
     }
 }
 
-/// Copies `value` to the system clipboard and displays a confirmation toast.
+/// Copies `value` to the system clipboard and displays a confirmation or failure toast.
 pub fn copy_path(value: &str, kind_label: &str) {
-    let _ = set_clipboard(value);
-    notices().notify_ok(format!("已复制{kind_label}：{value}"));
+    let answer = set_clipboard(value);
+    let text = value.to_owned();
+    let label = kind_label.to_owned();
+    Owner::detached().run(|| {
+        spawn(async move {
+            match answer.await {
+                ClipboardWrite::Written | ClipboardWrite::Requested => {
+                    notices().notify_ok(format!("已复制{label}：{text}"));
+                }
+                ClipboardWrite::Failed => {
+                    notices().notify_bad(format!("复制{label}失败：系统剪贴板拒绝写入"));
+                }
+            }
+        });
+    });
 }
 
 /// Checks GitHub Releases for a newer Ramen version without blocking the UI thread.
 pub fn check_for_updates() {
-    if is_update_checking() {
-        return;
-    }
-    set_update_status(UpdateStatus::Checking);
-
     Owner::detached().run(|| {
-        spawn(async move {
-            let result = check_latest_release(crate::APP_META, None).await;
-            set_update_status(UpdateStatus::from(result));
-        });
+        let _ = trigger_update_check(update_status_sig(), crate::APP_META, None);
     });
 }

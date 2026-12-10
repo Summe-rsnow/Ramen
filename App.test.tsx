@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 test("opens Ramen shell, About dialog, Settings dialog, and Syntax Help", async () => {
   const app = await open(".", { width: 1040, height: 680, platform: "windows" });
   expect(app.texts()).toContain("Ramen");
-  expect(app.texts()).toContain("v1.3.1");
+  expect(app.texts()).toContain("v1.4.0");
 
   await app.press("label:设置与快捷键");
   await app.waitFor("设置与服务");
@@ -14,7 +14,7 @@ test("opens Ramen shell, About dialog, Settings dialog, and Syntax Help", async 
   await app.press("label:搜索语法");
   await app.waitFor("goz 搜索语法速查");
   await app.press("*.rs");
-  await app.waitForGone("goz 搜索语法速查");
+  await app.waitFor("goz 搜索语法速查", { state: "gone" });
   expect(await app.value("label:搜索全盘文件")).toBe("*.rs");
 
   await app.press("label:关于 Ramen");

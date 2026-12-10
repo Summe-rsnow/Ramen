@@ -4,16 +4,16 @@
 //! - `confirm_uninstall_overlay`: Destructive UAC confirmation before removing `goz` Windows service
 //! - `about_dialog_overlay`: Shared `bento::updater::about_dialog`
 
-use bento::shell::CloseBehavior;
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
 use crate::goz::{DaemonServiceState, VolumePhase, PINNED_GOZ_VERSION};
 use crate::store::{self, DaemonUiState};
 use crate::ui::{
-    action, action_busy, action_disabled, action_sm, card, confirm_dialog, divider, format_bytes,
-    format_count, hint_tooltip, hotkey_editor, icons, meta_row, modal_dialog, radio_option, radius,
-    section_header, status_badge, toggle_switch, ButtonKind, ValueTone,
+    action, action_busy, action_disabled, action_sm, card, close_behavior_selector,
+    confirm_dialog, divider, format_bytes, format_count, hint_tooltip, hotkey_editor, icons,
+    meta_row, modal_dialog, radius, section_title_with_icon, setting_row, status_badge,
+    toggle_switch, ButtonKind, ValueTone,
 };
 
 /// Shared Bento About & GitHub Releases update checker dialog.
@@ -82,7 +82,7 @@ fn settings_hotkey_section() -> impl IntoElement {
     card()
         .p_4()
         .gap_3()
-        .child(section_title(icons::KEYBOARD, "全局召唤快捷键"))
+        .child(section_title_with_icon(icons::KEYBOARD, "全局召唤快捷键"))
         .child(hotkey_editor(
             store::global_hotkey,
             store::hotkey_status,
@@ -94,63 +94,23 @@ fn settings_window_section() -> impl IntoElement {
     card()
         .p_4()
         .gap_3()
-        .child(section_title(icons::SETTINGS, "窗口与刷新行为"))
-        .child(
-            view()
-                .gap_2()
-                .child(radio_option(
-                    move || store::close_behavior() == CloseBehavior::Ask,
-                    CloseBehavior::Ask.label(),
-                    "点击关闭按钮时弹出选择框，决定最小化到托盘或退出",
-                    "每次询问",
-                    || store::set_close_behavior(CloseBehavior::Ask),
-                ))
-                .child(radio_option(
-                    move || store::close_behavior() == CloseBehavior::Tray,
-                    CloseBehavior::Tray.label(),
-                    "隐藏主窗口并驻留托盘，可随时用全局快捷键唤醒",
-                    "最小化到托盘",
-                    || store::set_close_behavior(CloseBehavior::Tray),
-                ))
-                .child(radio_option(
-                    move || store::close_behavior() == CloseBehavior::Exit,
-                    CloseBehavior::Exit.label(),
-                    "直接退出 Ramen 窗口并关闭托盘图标",
-                    "直接退出应用",
-                    || store::set_close_behavior(CloseBehavior::Exit),
-                )),
-        )
+        .child(section_title_with_icon(icons::SETTINGS, "窗口与刷新行为"))
+        .child(setting_row(
+            "关闭行为",
+            "点击关闭按钮时选择最小化到托盘或退出",
+            close_behavior_selector(store::close_behavior, store::set_close_behavior),
+        ))
         .child(divider())
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .child(
-                    view()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .gap(px(2.0))
-                        .child(
-                            text("文件变化时自动刷新搜索结果")
-                                .text_sm()
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(move || theme().foreground),
-                        )
-                        .child(
-                            text("通过 goz Watch 事件在磁盘文件增删改后自动重查当前关键词")
-                                .text_xs()
-                                .text_color(move || theme().muted_foreground),
-                        ),
-                )
-                .child(toggle_switch(
-                    store::auto_refresh,
-                    "文件变化时自动刷新",
-                    None,
-                    store::set_auto_refresh,
-                )),
-        )
+        .child(setting_row(
+            "文件变化时自动刷新搜索结果",
+            "通过 goz Watch 事件在磁盘文件增删改后自动重查当前关键词",
+            toggle_switch(
+                store::auto_refresh,
+                "文件变化时自动刷新",
+                None,
+                store::set_auto_refresh,
+            ),
+        ))
 }
 
 fn settings_service_section() -> impl IntoElement {
@@ -214,7 +174,7 @@ fn settings_service_section() -> impl IntoElement {
                 .items_center()
                 .justify_between()
                 .gap_2()
-                .child(section_title(
+                .child(section_title_with_icon(
                     icons::HARD_DRIVE,
                     "后台索引服务 (gozd v0.7.2)",
                 ))
@@ -534,13 +494,4 @@ pub fn syntax_help_overlay(search_input_ref: ElementRef) -> impl IntoElement {
                 ),
         )
     })
-}
-
-fn section_title(icon_markup: &'static str, title: &'static str) -> impl IntoElement {
-    view()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .child(icons::svg_icon(icon_markup, 15.0, move || theme().primary))
-        .child(section_header(title))
 }
