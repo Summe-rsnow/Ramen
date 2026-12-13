@@ -51,6 +51,7 @@ pub fn load() {
     });
 
     bento::shell::init_autostart("com.xcmm.ramen", Some("Ramen"));
+    super::keymap::load_persisted_keymap();
     prefs.theme_mode.apply();
 }
 
@@ -118,6 +119,9 @@ pub fn settings_open() -> bool {
 }
 
 pub fn set_settings_open(open: bool) {
+    if !open {
+        super::keymap::set_keymap_recording(false);
+    }
     settings_open_sig().set(SettingsOpen(open));
 }
 

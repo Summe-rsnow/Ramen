@@ -7,12 +7,13 @@
 //!   `mod+c`, `mod+f`/`mod+l`, `mod+,`, `escape`)
 
 use bento::hotkey::{bind_global_hotkey, toggle_window_visibility};
+use bento::keymap::{actions as keymap_actions, bind_desktop_keymap};
 use bento::shell::{
     about_icon_button, autostart_tray_item, bind_close_handler, close_behavior_submenu,
     confirm_close_dialog, register_quit_cleanup, remember_window_placement,
     restore_and_focus_window, save_window_placement, title_bar_autostart_toggle,
-    title_bar_brand_clickable, title_bar_right_with_theme, title_bar_shell, CloseBehavior,
-    DEFAULT_WINDOW_PLACEMENT_KEY,
+    title_bar_brand_clickable, title_bar_right_with_theme, title_bar_shell,
+    toggle_window_fullscreen, CloseBehavior, DEFAULT_WINDOW_PLACEMENT_KEY,
 };
 use nsh_base::theme;
 use nsh_core::element::desktop::{
@@ -26,7 +27,7 @@ use crate::goz::PINNED_GOZ_VERSION;
 use crate::store::{self, DaemonUiState};
 use crate::ui::{
     format_count, icon_action_spinning_with_tip, icon_action_with_tip, icons, status_badge,
-    IconKind, ValueTone,
+    surface_color, IconKind, SurfaceRole, ValueTone,
 };
 use crate::views;
 
@@ -95,37 +96,67 @@ pub fn screen() -> impl IntoElement {
         }
     });
 
-    // Global in-window shortcuts
-    on_key_with(
-        "mod+,",
-        KeyOptions {
-            when: When::Always,
-            ..Default::default()
-        },
-        move |_| {
-            if !close_confirm_open.get_untracked() {
-                store::set_settings_open(true);
+    // Desktop Keymap (`search.focus` Ctrl+F, `app.settings` Ctrl+,, `app.refresh` Ctrl+R,
+    // `navigation.back` Alt+Left, `window.fullscreen` Alt+Enter, `search.syntax_help` Ctrl+/).
+    // Honors `When::Auto` IME composition protection, recording isolation, and modal isolation.
+    let win_keymap = win.clone();
+    let search_ref_keymap = search_input_ref;
+    bind_desktop_keymap(
+        store::desktop_keymap(),
+        || vec!["main".to_owned()],
+        any_dialog_open,
+        move |action_id| match action_id {
+            keymap_actions::APP_SETTINGS => {
+                if !close_confirm_open.get_untracked() {
+                    store::set_settings_open(true);
+                }
             }
+            keymap_actions::SEARCH_FOCUS => {
+                search_ref_keymap.focus();
+                let len = store::query_untracked().encode_utf16().count() as u32;
+                search_ref_keymap.set_selection(0, len);
+            }
+            keymap_actions::APP_REFRESH => {
+                store::reconnect_or_refresh();
+            }
+            keymap_actions::NAVIGATION_BACK => {
+                if store::scope().is_some() {
+                    store::set_scope(None);
+                } else if !store::query_untracked().is_empty() {
+                    store::clear_query();
+                } else if store::selected_index_untracked().is_some() {
+                    store::set_selected_index(None);
+                }
+            }
+            keymap_actions::WINDOW_FULLSCREEN => {
+                toggle_window_fullscreen(&win_keymap);
+            }
+            store::ACTION_SYNTAX_HELP => {
+                store::set_syntax_help_open(!store::syntax_help_open());
+            }
+            _ => {}
         },
     );
 
-    for focus_key in ["mod+f", "mod+l"] {
-        let input_ref = search_input_ref;
+    // Secondary location-bar focus alias (`mod+l`) respecting modal & recording isolation.
+    let search_ref_l = search_input_ref;
+    effect(move || {
+        if any_dialog_open() || store::is_keymap_recording() {
+            return;
+        }
         on_key_with(
-            focus_key,
+            "mod+l",
             KeyOptions {
-                when: When::Always,
+                when: When::Auto,
                 ..Default::default()
             },
             move |_| {
-                if !any_dialog_open_untracked() {
-                    input_ref.focus();
-                    let len = store::query_untracked().encode_utf16().count() as u32;
-                    input_ref.set_selection(0, len);
-                }
+                search_ref_l.focus();
+                let len = store::query_untracked().encode_utf16().count() as u32;
+                search_ref_l.set_selection(0, len);
             },
         );
-    }
+    });
 
     let win_escape = win.clone();
     on_key_with(
@@ -135,7 +166,9 @@ pub fn screen() -> impl IntoElement {
             ..Default::default()
         },
         move |_| {
-            if close_confirm_open.get_untracked() {
+            if store::desktop_keymap().is_recording() {
+                store::set_keymap_recording(false);
+            } else if close_confirm_open.get_untracked() {
                 close_confirm_open.set(false);
             } else if store::dismiss_top_dialog() {
                 // Topmost modal dismissed
@@ -154,7 +187,7 @@ pub fn screen() -> impl IntoElement {
 
     // Search results navigation & row action shortcuts (active only when connected and no modal is open)
     effect(move || {
-        if any_dialog_open() || !store::is_connected() {
+        if any_dialog_open() || store::is_keymap_recording() || !store::is_connected() {
             return;
         }
 
@@ -180,6 +213,32 @@ pub fn screen() -> impl IntoElement {
                 move |_| move_and_scroll(delta),
             );
         }
+
+        on_key_with(
+            "home",
+            KeyOptions {
+                when: When::NotEditing,
+                ..Default::default()
+            },
+            move |_| {
+                if let Some(idx) = store::select_first() {
+                    results_list_ref.scroll_to_index(idx as u32, percentage(0.0), px(0.0), false);
+                }
+            },
+        );
+
+        on_key_with(
+            "end",
+            KeyOptions {
+                when: When::NotEditing,
+                ..Default::default()
+            },
+            move |_| {
+                if let Some(idx) = store::select_last() {
+                    results_list_ref.scroll_to_index(idx as u32, percentage(1.0), px(0.0), false);
+                }
+            },
+        );
 
         on_key_with(
             "enter",
@@ -226,7 +285,7 @@ pub fn screen() -> impl IntoElement {
     view()
         .flex_1()
         .relative()
-        .bg(move || theme().background)
+        .bg(move || surface_color(SurfaceRole::Base))
         .child(title_bar())
         .child(views::search_workspace(
             search_input_ref,
@@ -384,7 +443,12 @@ fn title_bar() -> impl IntoElement {
             IconKind::Secondary,
             icons::REFRESH,
             "刷新或重新连接",
-            "重新检测 gozd 服务并刷新结果",
+            move || {
+                match store::desktop_keymap_label(keymap_actions::APP_REFRESH) {
+                    Some(label) => SharedString::from(format!("重新检测 gozd 服务并刷新结果 ({label})")),
+                    None => SharedString::from("重新检测 gozd 服务并刷新结果"),
+                }
+            },
             store::service_action_busy,
             || matches!(store::daemon_state(), DaemonUiState::Connecting) || store::service_action_busy(),
             store::reconnect_or_refresh,
@@ -393,7 +457,12 @@ fn title_bar() -> impl IntoElement {
             IconKind::Secondary,
             icons::SETTINGS,
             "设置与快捷键",
-            "设置、全局快捷键与 gozd 服务 (Ctrl+,)",
+            move || {
+                match store::desktop_keymap_label(keymap_actions::APP_SETTINGS) {
+                    Some(label) => SharedString::from(format!("设置、全局快捷键与 gozd 服务 ({label})")),
+                    None => SharedString::from("设置、全局快捷键与 gozd 服务"),
+                }
+            },
             || false,
             || store::set_settings_open(true),
         ))

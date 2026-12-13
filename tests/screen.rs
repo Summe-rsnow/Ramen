@@ -1022,3 +1022,239 @@ fn escape_dismisses_nested_confirm_before_settings_and_supports_reduce_motion() 
 
     Ok(())
 }
+
+#[component]
+fn LargeBulkDatasetApp() -> impl IntoElement {
+    let items: Vec<ResultItem> = (0..1000)
+        .map(|i| {
+            let ext = if i % 2 == 0 { "rs" } else { "txt" };
+            let prefix = if i % 2 == 0 { "alpha" } else { "beta" };
+            ResultItem {
+                path: format!(r"C:\bulk\{prefix}_{i:04}.{ext}"),
+                size: Some((i as u64 + 1) * 512),
+                mtime_ft: Some(133_500_000_000_000_000 + (i as i64) * 10_000_000),
+                is_dir: false,
+                ..Default::default()
+            }
+        })
+        .collect();
+    store::seed_results_for_test(items, sample_status(false, false), true, false, false);
+    seeded_shell_wrapper()
+}
+
+#[test]
+fn large_dataset_fast_typing_sort_keyboard_jump_and_copy() -> Result<(), String> {
+    let mut app = start_desktop::<LargeBulkDatasetApp>(1040.0, 680.0)?;
+    app.wait_for("1,000 项")?;
+    app.wait_for("alpha_0000.rs")?;
+
+    // Rapid typing narrows 1,000 items to 500 `alpha_*.rs` rows without stale entries.
+    app.type_text("label:搜索全盘文件", "alpha")?;
+    app.wait_for("500 项")?;
+    assert!(!app.screen().shows("beta_0001.txt"));
+
+    // Toggle Size sort (descending first: largest `alpha_0998.rs` at top, then ascending).
+    app.press("按大小排序")?;
+    app.wait_for("alpha_0998.rs")?;
+    app.press("按大小排序")?;
+    app.wait_for("alpha_0000.rs")?;
+
+    // Select first row (moves focus off text input), jump to end via `End`, and copy via `Mod+C`.
+    app.press(r"label:C:\bulk\alpha_0000.rs")?;
+    app.press_key("end")?;
+    app.wait_for("alpha_0998.rs")?;
+    app.press_key("mod+c")?;
+    assert_eq!(app.screen().clipboard(), Some(r"C:\bulk\alpha_0998.rs"));
+    app.wait_for(r"已复制路径：C:\bulk\alpha_0998.rs")?;
+
+    // Jump back to top via `Home` and copy first row.
+    app.press_key("home")?;
+    app.wait_for("alpha_0000.rs")?;
+    app.press_key("mod+c")?;
+    assert_eq!(app.screen().clipboard(), Some(r"C:\bulk\alpha_0000.rs"));
+
+    Ok(())
+}
+
+#[test]
+fn desktop_keymap_shortcuts_ime_modal_isolation_rebind_conflict_and_reset() -> Result<(), String> {
+    let mut app = start_desktop::<SeededWorkspaceApp>(1040.0, 680.0)?;
+    app.wait_for("main.rs")?;
+
+    // Click a row to move focus off input, then use `Mod+F` (`search.focus`) to focus & select input.
+    app.press(r"label:C:\repo\src\main.rs")?;
+    app.clear_commands();
+    app.press_key("mod+f")?;
+    let search_id = app.screen().id("label:搜索全盘文件")?;
+    assert!(
+        app.screen()
+            .commands()
+            .iter()
+            .any(|(id, cmd)| *id == search_id && matches!(cmd, nsh_core::Command::Focus)),
+        "expected Mod+F to focus search input"
+    );
+
+    // IME composition protection (`When::Auto`): compose + typing must not be hijacked.
+    app.compose("label:搜索全盘文件", "项目")?;
+    app.type_text("label:搜索全盘文件", "*.rs")?;
+    assert_eq!(
+        app.screen().input_text("label:搜索全盘文件")?,
+        Some("*.rs")
+    );
+    app.wait_for("3 项")?;
+    app.press("label:清空搜索")?;
+    app.wait_for("6 项")?;
+
+    // `Alt+Enter` (`window.fullscreen`, non-F11) emits FullScreen request without panicking.
+    app.press(r"label:C:\repo\src\main.rs")?;
+    app.clear_commands();
+    app.press_key("alt+enter")?;
+    assert!(
+        app.screen().commands().iter().any(|(_, cmd)| matches!(
+            cmd,
+            nsh_core::Command::Desktop(d)
+                if matches!(
+                    d.as_ref(),
+                    nsh_core::desktop::DesktopCommand::Request(
+                        nsh_core::desktop::WindowRequest::SetMode(
+                            nsh_core::desktop::WindowMode::FullScreen
+                        )
+                    )
+                )
+        )),
+        "expected Alt+Enter to request WindowMode::FullScreen"
+    );
+
+    // `Mod+R` (`app.refresh`) and `Mod+/` (`search.syntax_help`) work on main workspace.
+    app.press_key("mod+r")?;
+    assert!(app.screen().shows("6 项"));
+    app.press_key("mod+/")?;
+    app.wait_for("goz 搜索语法速查")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("goz 搜索语法速查", Duration::from_secs(2))?;
+
+    // Scope to `C:\repo\src`, then open Settings (`mod+,`) and verify modal isolates `Alt+Left`.
+    app.right_click(r"label:C:\repo\src\main.rs")?;
+    app.choose_menu_item("仅在此目录搜索")?;
+    app.wait_for(r"目录: C:\repo\src")?;
+    app.wait_for("3 项")?;
+
+    app.press_key("mod+,")?;
+    app.wait_for("设置与服务")?;
+    app.wait_for("应用内快捷键 (Keymap)")?;
+    app.press_key("alt+left")?;
+    assert!(app.screen().shows("设置与服务"));
+    assert!(app.screen().shows(r"目录: C:\repo\src"));
+
+    // Start recording `search.focus`, press Escape -> cancels recording without closing Settings.
+    app.press("id:keymap-row-search.focus >> 改绑")?;
+    app.wait_for("label:输入 聚焦搜索框 快捷键")?;
+    app.press_key("escape")?;
+    app.wait_for_gone("label:输入 聚焦搜索框 快捷键", Duration::from_secs(2))?;
+    assert!(app.screen().shows("设置与服务"));
+
+    // Rebind validation: reject reserved `F11`, report conflict on `ctrl+,`, then succeed with `ctrl+shift+k`.
+    app.press("id:keymap-row-search.focus >> 改绑")?;
+    app.clear("label:输入 聚焦搜索框 快捷键")?;
+    app.type_text("label:输入 聚焦搜索框 快捷键", "f11")?;
+    app.press("id:keymap-row-search.focus >> 应用")?;
+    app.wait_for("无效或系统保留快捷键：reserved OS shortcut `f11` (it toggles full screen)")?;
+
+    app.clear("label:输入 聚焦搜索框 快捷键")?;
+    app.type_text("label:输入 聚焦搜索框 快捷键", "ctrl+,")?;
+    app.press("id:keymap-row-search.focus >> 应用")?;
+    app.wait_for("替换冲突")?;
+
+    app.clear("label:输入 聚焦搜索框 快捷键")?;
+    app.type_text("label:输入 聚焦搜索框 快捷键", "ctrl+shift+k")?;
+    app.press("id:keymap-row-search.focus >> 应用")?;
+    app.wait_for_gone("label:输入 聚焦搜索框 快捷键", Duration::from_secs(2))?;
+    assert!(app.screen().shows("Ctrl+Shift+K"));
+
+    // Close Settings, verify rebound `ctrl+shift+k` focuses search & `alt+left` clears scope.
+    app.press("关闭")?;
+    app.wait_for_gone("设置与服务", Duration::from_secs(2))?;
+    app.press(r"label:C:\repo\src\main.rs")?;
+    app.clear_commands();
+    app.press_key("ctrl+shift+k")?;
+    assert!(
+        app.screen()
+            .commands()
+            .iter()
+            .any(|(id, cmd)| *id == search_id && matches!(cmd, nsh_core::Command::Focus)),
+        "expected rebound Ctrl+Shift+K to focus search input"
+    );
+
+    // Move focus off input and press `alt+left` (`navigation.back`) to clear active scope.
+    app.press(r"label:C:\repo\src\main.rs")?;
+    app.press_key("alt+left")?;
+    app.wait_for_gone(r"目录: C:\repo\src", Duration::from_secs(2))?;
+    app.wait_for("6 项")?;
+
+    // Reset all keymap bindings back to defaults.
+    app.press_key("mod+,")?;
+    app.wait_for("设置与服务")?;
+    app.press("恢复全部默认")?;
+    app.wait_for("Ctrl+F")?;
+    app.press("关闭")?;
+    app.wait_for_gone("设置与服务", Duration::from_secs(2))?;
+
+    Ok(())
+}
+
+#[component]
+fn RuntimeMotionThemeLongCopyApp() -> impl IntoElement {
+    let mut items = sample_items();
+    items.push(ResultItem {
+        path: r"C:\very\deeply\nested\workspace\directory\structure\for\overflow\verification\ultra_long_configuration_manifest_filename_for_ramen_m4_audit.json".to_owned(),
+        size: Some(9_876_543),
+        mtime_ft: Some(133_500_000_000_000_000),
+        is_dir: false,
+        ..Default::default()
+    });
+    store::seed_results_for_test(items, sample_status(false, false), true, false, false);
+    bento::shell::desktop_window("Ramen", 820.0, 540.0, 48.0, || {
+        view()
+            .flex_1()
+            .relative()
+            .bg(move || theme().background)
+            .text_color(move || theme().foreground)
+            .child(shell::screen())
+            .child(
+                view()
+                    .test_id("toggle-runtime-reduced")
+                    .size(px(20.0))
+                    .on_press(|| {
+                        let next = !bento::motion::simulated_reduce_motion();
+                        bento::motion::set_simulated_reduce_motion(next);
+                    }),
+            )
+    })
+}
+
+#[test]
+fn runtime_reduce_motion_toggle_theme_and_long_copy_stress() -> Result<(), String> {
+    let mut app = start_desktop::<RuntimeMotionThemeLongCopyApp>(1040.0, 680.0)?;
+    app.wait_for("ultra_long_configuration_manifest_filename_for_ramen_m4_audit.json")?;
+    assert!(app.screen().shows("7 项"));
+
+    // Toggle reduce_motion ON at runtime and exercise overlays + theme + filter chips.
+    app.press("id:toggle-runtime-reduced")?;
+    app.press("label:深色模式")?;
+    app.press_key("mod+,")?;
+    app.wait_for("设置与服务")?;
+    app.press("关闭")?;
+    app.wait_for_gone("设置与服务", Duration::from_secs(2))?;
+
+    app.press("id:category-filters >> 文档")?;
+    app.wait_for("1 项")?;
+    app.press("id:category-filters >> 全部")?;
+    app.wait_for("7 项")?;
+
+    // Toggle reduce_motion back OFF and restore Light mode.
+    app.press("id:toggle-runtime-reduced")?;
+    app.press("label:浅色模式")?;
+    assert!(app.screen().shows("7 项"));
+
+    Ok(())
+}

@@ -8,8 +8,8 @@ pub mod store;
 pub mod ui;
 pub mod views;
 
+use bento::ui::{surface_color, text_color_role, SurfaceRole, TextRole};
 use bento::AppMeta;
-use nsh_base::theme;
 use nsh_core::prelude::*;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -37,8 +37,8 @@ pub fn App() -> impl IntoElement {
     bento::shell::desktop_window("Ramen", 820.0, 540.0, 48.0, || {
         view()
             .flex_1()
-            .bg(move || theme().background)
-            .text_color(move || theme().foreground)
+            .bg(move || surface_color(SurfaceRole::Base))
+            .text_color(move || text_color_role(TextRole::Primary))
             .p_safe_area()
             .child(shell::screen())
     })

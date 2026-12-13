@@ -6,6 +6,7 @@
 
 mod actions;
 mod daemon;
+mod keymap;
 mod prefs;
 mod search;
 mod state;
@@ -23,6 +24,11 @@ pub use daemon::{
     service_action_busy, service_action_error, service_action_label, set_auto_refresh,
     total_indexed_entries,
 };
+pub use keymap::{
+    build_ramen_keymap_registry, desktop_keymap, desktop_keymap_label, is_keymap_recording,
+    rebind_desktop_shortcut, replace_desktop_shortcut_conflicts, reset_all_desktop_shortcuts,
+    reset_desktop_shortcut, set_keymap_recording, unbind_desktop_shortcut, ACTION_SYNTAX_HELP,
+};
 pub use prefs::{
     about_open, available_update_version, close_behavior, close_behavior_untracked,
     dismiss_top_dialog, global_hotkey, hotkey_status, load, notices, set_about_open,
@@ -33,9 +39,9 @@ pub use prefs::{
 pub use search::{
     apply_syntax_example, category, clear_query, composed_query_preview, elapsed_ms, is_truncated,
     match_case, metadata_pending, move_selection, query, query_error, query_untracked, result_at,
-    result_at_untracked, result_count, result_keys, scope, selected_index,
-    selected_index_untracked, selected_or_first_row, selected_row, set_category, set_query,
-    set_scope, set_selected_index, sort, toggle_match_case, toggle_sort, total_matches,
+    result_at_untracked, result_count, result_keys, scope, select_first, select_last,
+    selected_index, selected_index_untracked, selected_or_first_row, selected_row, set_category,
+    set_query, set_scope, set_selected_index, sort, toggle_match_case, toggle_sort, total_matches,
     total_size, volumes_incomplete,
 };
 pub use state::{DaemonUiState, RamenPrefs, SearchRow};

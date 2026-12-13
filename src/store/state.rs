@@ -75,7 +75,7 @@ impl DaemonUiState {
     }
 }
 
-/// Pre-processed row model for `virtual_list` rendering without per-frame string splitting.
+/// Pre-processed row model for `list` rendering without per-frame string splitting.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchRow {
     pub item: ResultItem,

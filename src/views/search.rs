@@ -1,14 +1,18 @@
 //! Main search workspace: prominent search bar, category filter chips, sortable
-//! column headers, zero-jank `virtual_list`, onboarding fallback, and 28px status bar.
+//! column headers, zero-jank `list`, onboarding fallback, and 28px status bar.
 
+use bento::motion::{
+    is_reduced_motion, trigger_layout_animation, MotionToken, NAVIGATION_MS, NAVIGATION_SHIFT_PT,
+};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
 use crate::goz::{FileCategory, PINNED_GOZ_VERSION};
 use crate::store::{self, DaemonUiState};
 use crate::ui::{
-    clickable_hotkey_badge, empty_state, filter_chip, format_bytes, format_count, icons,
-    inline_notice_banner, result_row, results_table_header, scope_pill, search_toolbar_input,
+    border_color, clickable_hotkey_badge, empty_state, filter_chip, format_bytes, format_count,
+    icons, inline_notice_banner, result_row, results_table_header, scope_pill,
+    search_toolbar_input, surface_color, text_color_role, BorderRole, SurfaceRole, TextRole,
     ValueTone,
 };
 use crate::views::onboarding;
@@ -33,10 +37,49 @@ pub fn search_workspace(
     search_focused: Signal<bool>,
     search_has_selection: Signal<bool>,
 ) -> impl IntoElement {
+    let nav_opacity = animated_value(1.0);
+    let nav_y = animated_value(0.0);
+    let prev_connected = stored(untracked(store::is_connected));
+    effect(move || {
+        let connected = store::is_connected();
+        let changed = prev_connected.replace(connected) != connected;
+        if is_reduced_motion() {
+            nav_opacity.set(1.0);
+            nav_y.set(0.0);
+        } else if changed {
+            nav_opacity.set(0.0);
+            nav_y.set(if connected {
+                NAVIGATION_SHIFT_PT
+            } else {
+                -NAVIGATION_SHIFT_PT
+            });
+            nav_opacity.timing(1.0, NAVIGATION_MS, Easing::EaseOut);
+            nav_y.timing(0.0, NAVIGATION_MS, Easing::EaseOut);
+        }
+    });
+
+    let prev_layout_flags = stored(untracked(|| {
+        (
+            store::scope().is_some(),
+            store::query_error().is_some(),
+            store::daemon_state().mismatched_server().is_some(),
+        )
+    }));
+    effect(move || {
+        let next = (
+            store::scope().is_some(),
+            store::query_error().is_some(),
+            store::daemon_state().mismatched_server().is_some(),
+        );
+        if prev_layout_flags.replace(next) != next {
+            trigger_layout_animation(MotionToken::Layout);
+        }
+    });
+
     view()
         .flex_1()
         .min_h(px(0.0))
-        .bg(move || theme().background)
+        .bg(move || surface_color(SurfaceRole::Base))
         .child(search_header(
             search_input_ref,
             search_focused,
@@ -48,13 +91,14 @@ pub fn search_workspace(
             view()
                 .flex_1()
                 .min_h(px(0.0))
-                .child(when(
-                    move || !store::is_connected(),
-                    onboarding::onboarding_view,
-                ))
-                .child(when(store::is_connected, move || {
-                    results_surface(results_list_ref)
-                })),
+                .bind_opacity(&nav_opacity)
+                .bind_translate_y(&nav_y)
+                .child(
+                    when(store::is_connected, move || {
+                        results_surface(results_list_ref)
+                    })
+                    .otherwise(onboarding::onboarding_view),
+                ),
         )
         .child(status_bar())
 }
@@ -70,8 +114,8 @@ fn search_header(
         .pb_2p5()
         .gap_2p5()
         .border_b_1()
-        .border_color(move || theme().border)
-        .bg(move || theme().background)
+        .border_color(move || border_color(BorderRole::Subtle))
+        .bg(move || surface_color(SurfaceRole::Base))
         .child(search_toolbar_input(
             search_input_ref,
             store::query,
@@ -178,10 +222,9 @@ fn results_surface(results_list_ref: ElementRef) -> impl IntoElement {
         .min_h(px(0.0))
         .child(results_table_header(store::sort, store::toggle_sort))
         .child(
-            virtual_list(store::result_count, result_row)
+            list(store::result_count, result_row)
                 .keys(store::result_keys)
                 .estimated_item_size(px(34.0))
-                .separator(|| view().h(px(1.0)).bg(move || theme().border.opacity(0.45)))
                 .empty(empty_state(
                     "没有匹配的文件或目录",
                     "尝试修改关键词、切换分类芯片，或点击右上角 ? 查看 goz 查询语法",
@@ -266,7 +309,7 @@ fn status_bar() -> impl IntoElement {
         .justify_between()
         .gap_3()
         .border_t_1()
-        .border_color(move || theme().border)
+        .border_color(move || border_color(BorderRole::Subtle))
         .bg(move || theme().sidebar)
         .child(
             view()
@@ -287,25 +330,43 @@ fn status_bar() -> impl IntoElement {
                                 .number_of_lines(1)
                                 .text_xs()
                                 .tabular_nums()
-                                .text_color(move || theme().muted_foreground),
+                                .text_color(move || text_color_role(TextRole::Secondary)),
                         ),
                 )
                 .child(when(
                     move || store::is_connected() && store::volumes_incomplete(),
                     || {
-                        text("索引构建中（结果可能不完整）")
-                            .number_of_lines(1)
-                            .text_xs()
-                            .text_color(move || ValueTone::Warn.color())
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(icons::svg_icon(icons::ALERT_TRIANGLE, 12.0, move || {
+                                ValueTone::Warn.foreground_color()
+                            }))
+                            .child(
+                                text("索引构建中（结果可能不完整）")
+                                    .number_of_lines(1)
+                                    .text_xs()
+                                    .text_color(move || ValueTone::Warn.foreground_color()),
+                            )
                     },
                 ))
                 .child(when(
                     move || store::is_connected() && store::metadata_pending(),
                     || {
-                        text("正在补充大小与时间…")
-                            .number_of_lines(1)
-                            .text_xs()
-                            .text_color(move || ValueTone::Info.color())
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap_1()
+                            .child(icons::svg_icon(icons::INFO, 12.0, move || {
+                                ValueTone::Info.foreground_color()
+                            }))
+                            .child(
+                                text("正在补充大小与时间…")
+                                    .number_of_lines(1)
+                                    .text_xs()
+                                    .text_color(move || ValueTone::Info.foreground_color()),
+                            )
                     },
                 )),
         )
@@ -324,7 +385,7 @@ fn status_bar() -> impl IntoElement {
                             text(match_summary)
                                 .text_xs()
                                 .tabular_nums()
-                                .text_color(move || theme().foreground),
+                                .text_color(move || text_color_role(TextRole::Primary)),
                         )
                         .child(when(
                             move || store::total_size().is_some(),
@@ -336,7 +397,7 @@ fn status_bar() -> impl IntoElement {
                                 })
                                 .text_xs()
                                 .tabular_nums()
-                                .text_color(move || theme().muted_foreground)
+                                .text_color(move || text_color_role(TextRole::Secondary))
                             },
                         ))
                         .child(when(
@@ -349,7 +410,7 @@ fn status_bar() -> impl IntoElement {
                                 })
                                 .text_xs()
                                 .tabular_nums()
-                                .text_color(move || theme().muted_foreground)
+                                .text_color(move || text_color_role(TextRole::Secondary))
                             },
                         ))
                 }))

@@ -253,6 +253,29 @@ pub fn move_selection(delta: isize) -> Option<usize> {
     Some(next)
 }
 
+/// Selects the first result row when results are non-empty.
+pub fn select_first() -> Option<usize> {
+    let len = results_sig().with_untracked(|r| r.0.len());
+    if len == 0 {
+        selected_index_sig().set(SelectedIndex(None));
+        return None;
+    }
+    selected_index_sig().set(SelectedIndex(Some(0)));
+    Some(0)
+}
+
+/// Selects the last result row when results are non-empty.
+pub fn select_last() -> Option<usize> {
+    let len = results_sig().with_untracked(|r| r.0.len());
+    if len == 0 {
+        selected_index_sig().set(SelectedIndex(None));
+        return None;
+    }
+    let last = len - 1;
+    selected_index_sig().set(SelectedIndex(Some(last)));
+    Some(last)
+}
+
 pub fn selected_or_first_row() -> Option<SearchRow> {
     let idx = selected_index_sig().get_untracked().0.unwrap_or(0);
     result_at_untracked(idx)

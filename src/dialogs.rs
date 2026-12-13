@@ -1,19 +1,23 @@
 //! Modal dialogs for Ramen:
-//! - `settings_dialog_overlay`: Global hotkey editor, close behavior, auto-refresh & `gozd v0.7.2` service management
-//! - `syntax_help_overlay`: Interactive `goz` search syntax reference (`*.rs`, `folder:`, `ext:`, `size:>10mb`, `dm:today`, `regex:`, `!exclude`, `C:\path\`)
+//! - `settings_dialog_overlay`: Global hotkey editor, desktop Keymap rebinding, close behavior,
+//!   auto-refresh & `gozd v0.7.2` service management
+//! - `syntax_help_overlay`: Interactive `goz` search syntax reference (`*.rs`, `folder:`, `ext:`,
+//!   `size:>10mb`, `dm:today`, `regex:`, `!exclude`, `C:\path\`)
 //! - `confirm_uninstall_overlay`: Destructive UAC confirmation before removing `goz` Windows service
 //! - `about_dialog_overlay`: Shared `bento::updater::about_dialog`
 
+use bento::keymap::{KeymapRebindError, KeymapScope};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
 use crate::goz::{DaemonServiceState, VolumePhase, PINNED_GOZ_VERSION};
 use crate::store::{self, DaemonUiState};
 use crate::ui::{
-    action, action_busy, action_disabled, action_sm, card, close_behavior_selector,
-    confirm_dialog, divider, format_bytes, format_count, hint_tooltip, hotkey_editor, icons,
-    meta_row, modal_dialog, radius, section_title_with_icon, setting_row, status_badge,
-    toggle_switch, ButtonKind, ValueTone,
+    action, action_busy, action_disabled, action_sm, border_color, card, close_behavior_selector,
+    confirm_dialog, divider, format_bytes, format_count, hint_tooltip, hotkey_badge, hotkey_editor,
+    icons, meta_row, modal_dialog, mono_font, radius_tier, section_title_with_icon, setting_row,
+    status_badge, surface_color, text_color_role, text_field_reactive, toggle_switch, BorderRole,
+    ButtonKind, RadiusTier, SurfaceRole, TextRole, ValueTone,
 };
 
 /// Shared Bento About & GitHub Releases update checker dialog.
@@ -28,16 +32,18 @@ pub fn about_dialog_overlay() -> impl IntoElement {
     })
 }
 
-/// Settings dialog hosting global hotkey configuration, window close behavior, and `gozd v0.7.2` management.
+/// Settings dialog hosting global hotkey configuration, desktop Keymap, window close behavior,
+/// and `gozd v0.7.2` management.
 pub fn settings_dialog_overlay() -> impl IntoElement {
     when(store::settings_open, settings_dialog_content)
 }
 
 fn settings_dialog_content() -> impl IntoElement {
+    cleanup(|| store::set_keymap_recording(false));
     let close = || store::set_settings_open(false);
 
     modal_dialog(
-        520.0,
+        540.0,
         close,
         view()
             .gap_4()
@@ -49,22 +55,23 @@ fn settings_dialog_content() -> impl IntoElement {
                             .role(AccessibilityRole::Header)
                             .text_base()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(move || theme().foreground),
+                            .text_color(move || text_color_role(TextRole::Primary)),
                     )
                     .child(
                         text(format!(
-                            "配置全局召唤快捷键、窗口托盘行为与 gozd v{PINNED_GOZ_VERSION} 全盘索引服务"
+                            "配置全局召唤快捷键、应用内 Keymap、窗口托盘行为与 gozd v{PINNED_GOZ_VERSION} 全盘索引服务"
                         ))
                         .text_xs()
-                        .text_color(move || theme().muted_foreground),
+                        .text_color(move || text_color_role(TextRole::Secondary)),
                     ),
             )
             .child(
-                scroll().max_h(px(380.0)).child(
+                scroll().max_h(px(400.0)).child(
                     view()
                         .gap_3()
                         .pr_1()
                         .child(settings_hotkey_section())
+                        .child(settings_keymap_section())
                         .child(settings_window_section())
                         .child(settings_service_section()),
                 ),
@@ -88,6 +95,277 @@ fn settings_hotkey_section() -> impl IntoElement {
             store::hotkey_status,
             store::set_global_hotkey,
         ))
+}
+
+fn settings_keymap_section() -> impl IntoElement {
+    let editing_action: Signal<Option<String>> = signal(None);
+    let draft: Signal<String> = signal(String::new());
+    let error_msg: Signal<Option<String>> = signal(None);
+    let conflict_shortcut: Signal<Option<String>> = signal(None);
+    let rebind_input_ref = element_ref();
+
+    effect(move || {
+        if !store::is_keymap_recording() && editing_action.get_untracked().is_some() {
+            editing_action.set(None);
+            error_msg.set(None);
+            conflict_shortcut.set(None);
+        }
+    });
+
+    let actions_meta: Vec<(String, String, &'static str)> = store::desktop_keymap().read(|reg| {
+        reg.actions()
+            .iter()
+            .map(|a| {
+                let scope_label = match &a.scope {
+                    KeymapScope::Global => "全局",
+                    KeymapScope::Page(_) => "搜索页",
+                    KeymapScope::Modal => "弹窗",
+                };
+                (a.id.clone(), a.title_zh.clone(), scope_label)
+            })
+            .collect()
+    });
+
+    let apply_rebind = move || {
+        let Some(action_id) = editing_action.get_untracked() else {
+            return;
+        };
+        let raw = draft.get_untracked();
+        match store::rebind_desktop_shortcut(&action_id, &raw) {
+            Ok(()) => {
+                editing_action.set(None);
+                error_msg.set(None);
+                conflict_shortcut.set(None);
+                store::set_keymap_recording(false);
+            }
+            Err(KeymapRebindError::Conflict {
+                existing_title_zh,
+                normalized_shortcut,
+                ..
+            }) => {
+                conflict_shortcut.set(Some(normalized_shortcut.clone()));
+                error_msg.set(Some(format!(
+                    "快捷键 {normalized_shortcut} 与「{existing_title_zh}」冲突，请更换或点击「替换冲突」"
+                )));
+            }
+            Err(KeymapRebindError::Validation(err)) => {
+                conflict_shortcut.set(None);
+                error_msg.set(Some(format!("无效或系统保留快捷键：{err}")));
+            }
+            Err(err) => {
+                conflict_shortcut.set(None);
+                error_msg.set(Some(err.to_string()));
+            }
+        }
+    };
+
+    let replace_conflict = move || {
+        let Some(action_id) = editing_action.get_untracked() else {
+            return;
+        };
+        let Some(norm) = conflict_shortcut.get_untracked() else {
+            return;
+        };
+        if store::replace_desktop_shortcut_conflicts(&action_id, &norm).is_ok() {
+            editing_action.set(None);
+            error_msg.set(None);
+            conflict_shortcut.set(None);
+            store::set_keymap_recording(false);
+            store::notices().notify_info("已替换冲突的应用内快捷键");
+        }
+    };
+
+    let cancel_edit = move || {
+        editing_action.set(None);
+        error_msg.set(None);
+        conflict_shortcut.set(None);
+        store::set_keymap_recording(false);
+    };
+
+    card()
+        .p_4()
+        .gap_2p5()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(section_title_with_icon(icons::KEY, "应用内快捷键 (Keymap)"))
+                .child(action_sm(ButtonKind::Ghost, "恢复全部默认", move || {
+                    cancel_edit();
+                    store::reset_all_desktop_shortcuts();
+                })),
+        )
+        .child(
+            view()
+                .gap_1p5()
+                .children(actions_meta.into_iter().map(move |(action_id, title, scope_label)| {
+                    let id_badge = action_id.clone();
+                    let id_start = action_id.clone();
+                    let id_reset = action_id.clone();
+                    let id_is_editing = action_id.clone();
+                    let id_is_editing_err = action_id.clone();
+                    let title_for_a11y = title.clone();
+                    let input_ref_focus = rebind_input_ref;
+
+                    view()
+                        .test_id(&format!("keymap-row-{action_id}"))
+                        .px_3()
+                        .py_2()
+                        .gap_2()
+                        .rounded(move || radius_tier(RadiusTier::Md))
+                        .border_1()
+                        .border_color(move || border_color(BorderRole::Subtle))
+                        .bg(move || surface_color(SurfaceRole::Base))
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            text(title)
+                                                .text_xs()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(move || text_color_role(TextRole::Primary)),
+                                        )
+                                        .child(
+                                            text(scope_label)
+                                                .text_xs()
+                                                .text_color(move || {
+                                                    text_color_role(TextRole::Secondary)
+                                                }),
+                                        ),
+                                )
+                                .child(
+                                    view()
+                                        .flex_shrink_0()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .child(hotkey_badge(move || {
+                                            store::desktop_keymap_label(&id_badge)
+                                                .unwrap_or_else(|| "未绑定".to_owned())
+                                        }))
+                                        .child(action_sm(ButtonKind::Secondary, "改绑", move || {
+                                            let current_raw = store::desktop_keymap().read(|reg| {
+                                                reg.effective_shortcut(&id_start)
+                                                    .unwrap_or_default()
+                                                    .to_owned()
+                                            });
+                                            editing_action.set(Some(id_start.clone()));
+                                            draft.set(current_raw);
+                                            error_msg.set(None);
+                                            conflict_shortcut.set(None);
+                                            store::set_keymap_recording(true);
+                                            input_ref_focus.focus();
+                                        }))
+                                        .child(action_sm(ButtonKind::Ghost, "重置", move || {
+                                            if editing_action.get_untracked().as_deref()
+                                                == Some(id_reset.as_str())
+                                            {
+                                                cancel_edit();
+                                            }
+                                            let _ = store::reset_desktop_shortcut(&id_reset);
+                                        })),
+                                ),
+                        )
+                        .child(when(
+                            move || editing_action.get().as_deref() == Some(id_is_editing.as_str()),
+                            move || {
+                                let title_label = title_for_a11y.clone();
+                                let apply_submit = apply_rebind;
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        text_field_reactive(
+                                            move || draft.get(),
+                                            "输入组合键 (如 ctrl+shift+r)".to_owned(),
+                                            format!("输入 {title_label} 快捷键"),
+                                            move |val| {
+                                                draft.set(val.to_owned());
+                                                error_msg.set(None);
+                                                conflict_shortcut.set(None);
+                                            },
+                                        )
+                                        .element_ref(&rebind_input_ref)
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .font_family(mono_font)
+                                        .on_key_down(move |ev: &KeyEvent| {
+                                            if ev.key == "Escape" {
+                                                cancel_edit();
+                                            }
+                                        })
+                                        .on_submit(move |_: &str| apply_submit()),
+                                    )
+                                    .child(action_sm(ButtonKind::Primary, "应用", apply_rebind))
+                                    .child(action_sm(ButtonKind::Ghost, "取消", cancel_edit))
+                            },
+                        ))
+                        .child(when(
+                            move || {
+                                editing_action.get().as_deref() == Some(id_is_editing_err.as_str())
+                                    && error_msg.get().is_some()
+                            },
+                            move || {
+                                view()
+                                    .px_2p5()
+                                    .py_1p5()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .rounded(move || radius_tier(RadiusTier::Sm))
+                                    .border_1()
+                                    .border_color(move || ValueTone::Warn.color().opacity(0.45))
+                                    .bg(move || ValueTone::Warn.surface_color())
+                                    .child(
+                                        view()
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .flex_row()
+                                            .items_center()
+                                            .gap_1p5()
+                                            .child(icons::svg_icon(
+                                                icons::ALERT_TRIANGLE,
+                                                13.0,
+                                                move || ValueTone::Warn.foreground_color(),
+                                            ))
+                                            .child(
+                                                text(move || error_msg.get().unwrap_or_default())
+                                                    .flex_1()
+                                                    .min_w(px(0.0))
+                                                    .text_xs()
+                                                    .text_color(move || {
+                                                        ValueTone::Warn.foreground_color()
+                                                    }),
+                                            ),
+                                    )
+                                    .child(when(
+                                        move || conflict_shortcut.get().is_some(),
+                                        move || {
+                                            action_sm(
+                                                ButtonKind::Secondary,
+                                                "替换冲突",
+                                                replace_conflict,
+                                            )
+                                        },
+                                    ))
+                            },
+                        ))
+                })),
+        )
 }
 
 fn settings_window_section() -> impl IntoElement {
@@ -184,16 +462,16 @@ fn settings_service_section() -> impl IntoElement {
             view()
                 .p_3()
                 .gap_2()
-                .rounded(radius)
+                .rounded(move || radius_tier(RadiusTier::Md))
                 .border_1()
-                .border_color(move || theme().border)
-                .bg(move || theme().muted)
+                .border_color(move || border_color(BorderRole::Subtle))
+                .bg(move || surface_color(SurfaceRole::Inset))
                 .child(meta_row(
                     "目标服务版本",
                     text(format!("gozd v{PINNED_GOZ_VERSION}"))
                         .text_xs()
                         .tabular_nums()
-                        .text_color(move || theme().foreground),
+                        .text_color(move || text_color_role(TextRole::Primary)),
                 ))
                 .child(when(
                     move || store::daemon_status().is_some(),
@@ -214,7 +492,7 @@ fn settings_service_section() -> impl IntoElement {
                             text(mem_text)
                                 .text_xs()
                                 .tabular_nums()
-                                .text_color(move || theme().foreground),
+                                .text_color(move || text_color_role(TextRole::Primary)),
                         )
                     },
                 )),
@@ -237,9 +515,26 @@ fn settings_service_section() -> impl IntoElement {
         .child(when(
             move || store::service_action_error().is_some(),
             || {
-                text(move || store::service_action_error().unwrap_or_default())
-                    .text_xs()
-                    .text_color(move || theme().destructive)
+                view()
+                    .px_3()
+                    .py_2()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .rounded(move || radius_tier(RadiusTier::Md))
+                    .border_1()
+                    .border_color(move || ValueTone::Bad.color().opacity(0.45))
+                    .bg(move || ValueTone::Bad.surface_color())
+                    .child(icons::svg_icon(icons::ALERT_CIRCLE, 13.0, move || {
+                        ValueTone::Bad.foreground_color()
+                    }))
+                    .child(
+                        text(move || store::service_action_error().unwrap_or_default())
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_xs()
+                            .text_color(move || ValueTone::Bad.foreground_color()),
+                    )
             },
         ))
         .child(
@@ -350,10 +645,10 @@ fn volume_list_view() -> impl IntoElement {
                     view()
                         .px_3()
                         .py_2()
-                        .rounded(radius)
+                        .rounded(move || radius_tier(RadiusTier::Md))
                         .border_1()
-                        .border_color(move || theme().border)
-                        .bg(move || theme().background)
+                        .border_color(move || border_color(BorderRole::Subtle))
+                        .bg(move || surface_color(SurfaceRole::Base))
                         .flex_row()
                         .items_center()
                         .justify_between()
@@ -379,7 +674,9 @@ fn volume_list_view() -> impl IntoElement {
                                                 .truncate()
                                                 .text_xs()
                                                 .font_weight(FontWeight::MEDIUM)
-                                                .text_color(move || theme().foreground),
+                                                .text_color(move || {
+                                                    text_color_role(TextRole::Primary)
+                                                }),
                                         ),
                                 )
                                 .child(status_badge(phase_label, phase_tone)),
@@ -390,7 +687,7 @@ fn volume_list_view() -> impl IntoElement {
                                 .number_of_lines(1)
                                 .text_xs()
                                 .tabular_nums()
-                                .text_color(move || theme().muted_foreground),
+                                .text_color(move || text_color_role(TextRole::Secondary)),
                         )
                 }))
             })
@@ -447,12 +744,12 @@ pub fn syntax_help_overlay(search_input_ref: ElementRef) -> impl IntoElement {
                                 .role(AccessibilityRole::Header)
                                 .text_base()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(move || theme().foreground),
+                                .text_color(move || text_color_role(TextRole::Primary)),
                         )
                         .child(
                             text("支持空格逻辑与、引号精确短语以及 Everything 兼容过滤前缀；点击示例即可填入搜索框")
                                 .text_xs()
-                                .text_color(move || theme().muted_foreground),
+                                .text_color(move || text_color_role(TextRole::Secondary)),
                         ),
                 )
                 .child(
@@ -463,10 +760,10 @@ pub fn syntax_help_overlay(search_input_ref: ElementRef) -> impl IntoElement {
                             view()
                                 .px_3()
                                 .py_2()
-                                .rounded(radius)
+                                .rounded(move || radius_tier(RadiusTier::Md))
                                 .border_1()
-                                .border_color(move || theme().border)
-                                .bg(move || theme().muted)
+                                .border_color(move || border_color(BorderRole::Subtle))
+                                .bg(move || surface_color(SurfaceRole::Inset))
                                 .flex_row()
                                 .items_center()
                                 .justify_between()
@@ -476,7 +773,7 @@ pub fn syntax_help_overlay(search_input_ref: ElementRef) -> impl IntoElement {
                                         .flex_1()
                                         .min_w(px(0.0))
                                         .text_xs()
-                                        .text_color(move || theme().foreground),
+                                        .text_color(move || text_color_role(TextRole::Primary)),
                                 )
                                 .child(action_sm(ButtonKind::Secondary, syntax, move || {
                                     let end = sample.encode_utf16().count() as u32;

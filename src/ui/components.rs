@@ -1,14 +1,20 @@
 //! Ramen-specific styled UI primitives built on `nsh_base` and `bento::ui`
-//! using 100% semantic `theme()` tokens and zero per-row signals.
+//! using 100% semantic Bento 2.0 roles, Motion 2.0 presets, and zero per-row signals.
 
+use bento::motion::{
+    effective_duration_for, effective_scale, trigger_layout_animation, MotionToken,
+    PRESS_ICON_SCALE, PRESS_SCALE,
+};
 use nsh_base::{button as base_button, input, theme};
 use nsh_core::element::desktop::{popup_menu_at, MenuItem};
 use nsh_core::prelude::*;
 
 use super::icons::{self, svg_icon};
 use super::{
-    action_sm_disabled, focus_ring, hint_tooltip, hotkey_badge, icon_action, mono_font, radius,
-    ButtonKind, IconKind, ValueTone, MOTION_FAST_MS,
+    action_sm_disabled, border_color, control_color, focus_ring, hint_tooltip, hotkey_badge,
+    icon_action, mono_font, radius_tier, surface_color, table_header_bar, table_row_shell,
+    text_color_role, BorderRole, ButtonKind, ControlDensity, ControlRole, IconKind, RadiusTier,
+    SurfaceRole, TextRole, ValueTone,
 };
 use crate::goz::{FileIconKind, SortDir, SortKey, SortSpec};
 use crate::store::{self, SearchRow};
@@ -17,8 +23,76 @@ const SIZE_COL_WIDTH: f32 = 92.0;
 const MTIME_COL_WIDTH: f32 = 136.0;
 const ACTIONS_COL_WIDTH: f32 = 88.0;
 
-/// Prominent 40pt search bar with leading search icon, clear button, `Aa` match-case toggle,
-/// and `?` syntax-help toggle.
+fn toolbar_toggle_button(
+    selected: impl Fn() -> bool + Copy + 'static,
+    a11y_label: &'static str,
+    fixed_width: Option<f32>,
+    label_text: &'static str,
+    monospace: bool,
+    on_press: impl Fn() + 'static,
+) -> impl IntoElement {
+    let mut btn = base_button()
+        .on_press(on_press)
+        .selected(selected)
+        .accessibility_label(a11y_label)
+        .h(px(ControlDensity::Compact.control_height()))
+        .items_center()
+        .justify_center()
+        .rounded(move || radius_tier(RadiusTier::Sm))
+        .border_1()
+        .border_color(move || {
+            if selected() {
+                theme().primary
+            } else {
+                border_color(BorderRole::Subtle)
+            }
+        })
+        .bg(move || {
+            if selected() {
+                control_color(ControlRole::Selected)
+            } else {
+                control_color(ControlRole::Rest)
+            }
+        })
+        .hover(move |s| {
+            s.bg(move || {
+                if selected() {
+                    control_color(ControlRole::Selected)
+                } else {
+                    surface_color(SurfaceRole::Inset)
+                }
+            })
+        })
+        .active(|s| s.scale(move || effective_scale(PRESS_ICON_SCALE)))
+        .transition()
+        .ease_out()
+        .duration(move || effective_duration_for(MotionToken::Hover))
+        .focus_visible(focus_ring);
+
+    btn = match fixed_width {
+        Some(w) => btn.w(px(w)),
+        None => btn.px_2(),
+    };
+
+    let mut label = text(label_text)
+        .text_xs()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(move || {
+            if selected() {
+                theme().accent_foreground
+            } else {
+                text_color_role(TextRole::Secondary)
+            }
+        });
+    if monospace {
+        label = label.font_family(mono_font);
+    }
+
+    btn.child(label)
+}
+
+/// Prominent 40pt search bar with leading search icon, fixed-slot clear button,
+/// `Aa` match-case toggle, and `?` syntax-help toggle.
 #[allow(clippy::too_many_arguments)]
 pub fn search_toolbar_input(
     input_ref: ElementRef,
@@ -35,112 +109,23 @@ pub fn search_toolbar_input(
     on_selection_change: impl Fn(&Selection) + 'static,
 ) -> View {
     let on_clear = std::rc::Rc::new(on_clear);
-    let reduced = reduce_motion();
 
-    let case_btn = base_button()
-        .on_press(on_toggle_case)
-        .selected(match_case)
-        .accessibility_label("区分大小写")
-        .h(px(28.0))
-        .px_2()
-        .items_center()
-        .justify_center()
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(move || {
-            if match_case() {
-                theme().primary
-            } else {
-                theme().border
-            }
-        })
-        .bg(move || {
-            if match_case() {
-                theme().accent
-            } else {
-                theme().background
-            }
-        })
-        .hover(move |s| {
-            s.bg(move || {
-                if match_case() {
-                    theme().accent
-                } else {
-                    theme().muted
-                }
-            })
-        })
-        .when(!reduced, |b| {
-            b.active(|s| s.scale(0.95))
-                .transition_transform()
-                .duration(MOTION_FAST_MS)
-        })
-        .focus_visible(focus_ring)
-        .child(
-            text("Aa")
-                .text_xs()
-                .font_family(mono_font)
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(move || {
-                    if match_case() {
-                        theme().accent_foreground
-                    } else {
-                        theme().muted_foreground
-                    }
-                }),
-        );
-
-    let help_btn = base_button()
-        .on_press(on_toggle_syntax)
-        .selected(syntax_open)
-        .accessibility_label("搜索语法")
-        .w(px(28.0))
-        .h(px(28.0))
-        .items_center()
-        .justify_center()
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(move || {
-            if syntax_open() {
-                theme().primary
-            } else {
-                theme().border
-            }
-        })
-        .bg(move || {
-            if syntax_open() {
-                theme().accent
-            } else {
-                theme().background
-            }
-        })
-        .hover(move |s| {
-            s.bg(move || {
-                if syntax_open() {
-                    theme().accent
-                } else {
-                    theme().muted
-                }
-            })
-        })
-        .when(!reduced, |b| {
-            b.active(|s| s.scale(0.95))
-                .transition_transform()
-                .duration(MOTION_FAST_MS)
-        })
-        .focus_visible(focus_ring)
-        .child(
-            text("?")
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(move || {
-                    if syntax_open() {
-                        theme().accent_foreground
-                    } else {
-                        theme().muted_foreground
-                    }
-                }),
-        );
+    let case_btn = toolbar_toggle_button(
+        match_case,
+        "区分大小写",
+        None,
+        "Aa",
+        true,
+        on_toggle_case,
+    );
+    let help_btn = toolbar_toggle_button(
+        syntax_open,
+        "搜索语法",
+        Some(ControlDensity::Compact.control_height()),
+        "?",
+        false,
+        on_toggle_syntax,
+    );
 
     view()
         .h(px(40.0))
@@ -149,14 +134,19 @@ pub fn search_toolbar_input(
         .flex_row()
         .items_center()
         .gap_2()
-        .rounded(radius)
+        .rounded(move || radius_tier(RadiusTier::Md))
         .border_1()
-        .border_color(move || theme().input)
-        .bg(move || theme().card)
-        .focus_within(|s| s.border_color(move || theme().ring))
-        .child(svg_icon(icons::SEARCH, 15.0, move || {
-            theme().muted_foreground
-        }))
+        .border_color(move || border_color(BorderRole::Strong))
+        .bg(move || surface_color(SurfaceRole::Raised))
+        .hover(|s| s.border_color(move || border_color(BorderRole::Focus).opacity(0.65)))
+        .focus_within(|s| s.border_color(move || border_color(BorderRole::Focus)))
+        .transition_colors()
+        .duration(move || effective_duration_for(MotionToken::Hover))
+        .child(svg_icon(
+            icons::SEARCH,
+            ControlDensity::Standard.icon_size(),
+            move || text_color_role(TextRole::Secondary),
+        ))
         .child(
             input()
                 .element_ref(&input_ref)
@@ -170,21 +160,30 @@ pub fn search_toolbar_input(
                 .auto_focus(true)
                 .select_text_on_focus(true)
                 .placeholder("搜索文件、文件夹或 goz 语法 (如 *.rs, ext:pdf, size:>10mb)…")
-                .placeholder_color(|| color(theme().muted_foreground))
+                .placeholder_color(|| color(text_color_role(TextRole::Secondary)))
                 .caret_color(|| color(theme().primary))
                 .label("搜索全盘文件")
                 .flex_1()
                 .min_w(px(0.0))
                 .h_full()
                 .text_sm()
-                .text_color(move || theme().foreground),
+                .text_color(move || text_color_role(TextRole::Primary)),
         )
-        .child(when(move || !value().is_empty(), move || {
-            let on_clear = std::rc::Rc::clone(&on_clear);
-            icon_action(IconKind::Subtle, icons::CLOSE, "清空搜索", move || {
-                on_clear()
-            })
-        }))
+        .child(
+            // Fixed trailing slot so toggling the clear button never shifts input text or buttons.
+            view()
+                .w(px(26.0))
+                .h(px(26.0))
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .child(when(move || !value().is_empty(), move || {
+                    let on_clear = std::rc::Rc::clone(&on_clear);
+                    icon_action(IconKind::Subtle, icons::CLOSE, "清空搜索", move || {
+                        on_clear()
+                    })
+                })),
+        )
         .child(
             view()
                 .flex_shrink_0()
@@ -194,17 +193,21 @@ pub fn search_toolbar_input(
         .child(
             view()
                 .flex_shrink_0()
-                .tooltip(hint_tooltip("搜索语法帮助"))
+                .tooltip(hint_tooltip(move || {
+                    match store::desktop_keymap_label(store::ACTION_SYNTAX_HELP) {
+                        Some(label) => SharedString::from(format!("搜索语法帮助 ({label})")),
+                        None => SharedString::from("搜索语法帮助"),
+                    }
+                }))
                 .child(help_btn),
         )
 }
 
-/// Active directory scope pill with a one-click `×` clear button.
+/// Active directory scope pill with a one-click `×` clear button (`E03` / `L`).
 pub fn scope_pill(
     scope_text: impl Fn() -> String + Copy + 'static,
     on_clear: impl Fn() + 'static,
 ) -> impl IntoElement {
-    let reduced = reduce_motion();
     view()
         .flex_shrink_0()
         .h(px(26.0))
@@ -214,10 +217,10 @@ pub fn scope_pill(
         .flex_row()
         .items_center()
         .gap_1()
-        .rounded_full()
+        .rounded(move || radius_tier(RadiusTier::Full))
         .border_1()
         .border_color(move || theme().primary)
-        .bg(move || theme().accent)
+        .bg(move || control_color(ControlRole::Selected))
         .child(svg_icon(icons::FOLDER_OPEN, 12.0, move || {
             theme().accent_foreground
         }))
@@ -232,15 +235,21 @@ pub fn scope_pill(
         )
         .child(
             base_button()
-                .on_press(on_clear)
+                .on_press(move || {
+                    trigger_layout_animation(MotionToken::Layout);
+                    on_clear();
+                })
                 .accessibility_label("清除目录范围")
                 .w(px(18.0))
                 .h(px(18.0))
                 .items_center()
                 .justify_center()
-                .rounded_full()
-                .hover(|s| s.bg(move || theme().background.opacity(0.6)))
-                .when(!reduced, |b| b.active(|s| s.scale(0.92)))
+                .rounded(move || radius_tier(RadiusTier::Full))
+                .hover(|s| s.bg(move || surface_color(SurfaceRole::Base).opacity(0.65)))
+                .active(|s| s.scale(move || effective_scale(0.92)))
+                .transition()
+                .ease_out()
+                .duration(move || effective_duration_for(MotionToken::Press))
                 .focus_visible(focus_ring)
                 .child(svg_icon(icons::CLOSE, 11.0, move || {
                     theme().accent_foreground
@@ -248,20 +257,16 @@ pub fn scope_pill(
         )
 }
 
-/// Clickable sortable column header row aligned to the exact 4-column spine of [`result_row`].
+/// Clickable sortable column header row aligned to the exact 4-column spine of [`result_row`] (`K03`).
 pub fn results_table_header(
     current_sort: impl Fn() -> SortSpec + Copy + 'static,
     on_sort: impl Fn(SortKey) + Copy + 'static,
 ) -> impl IntoElement {
-    view()
+    table_header_bar()
         .h(px(30.0))
         .px_4()
-        .flex_row()
-        .items_center()
+        .py_0()
         .gap_3()
-        .border_b_1()
-        .border_color(move || theme().border)
-        .bg(move || theme().card)
         .child(
             view()
                 .flex_1()
@@ -347,9 +352,11 @@ fn sort_header_cell(
         .flex_row()
         .items_center()
         .gap_1()
-        .rounded(px(6.0))
-        .hover(|s| s.bg(move || theme().muted))
-        .active(|s| s.bg(move || theme().accent))
+        .rounded(move || radius_tier(RadiusTier::Sm))
+        .hover(|s| s.bg(move || surface_color(SurfaceRole::Raised)))
+        .active(|s| s.bg(move || control_color(ControlRole::Selected)))
+        .transition_colors()
+        .duration(move || effective_duration_for(MotionToken::Hover))
         .focus_visible(focus_ring)
         .child(
             text(label)
@@ -357,10 +364,10 @@ fn sort_header_cell(
                 .style_with(move |s| {
                     if is_active() {
                         s.font_weight(FontWeight::SEMIBOLD)
-                            .text_color(move || theme().foreground)
+                            .text_color(move || text_color_role(TextRole::Primary))
                     } else {
                         s.font_weight(FontWeight::MEDIUM)
-                            .text_color(move || theme().muted_foreground)
+                            .text_color(move || text_color_role(TextRole::Secondary))
                     }
                 }),
         )
@@ -380,36 +387,25 @@ fn sort_header_cell(
     }
 }
 
-/// Fixed 34pt virtualized result row with zero per-row local signals.
+/// Fixed 34pt virtualized result row built on [`table_row_shell`] with zero per-row local signals (`K03`).
 ///
-/// Supports click selection, double-click open, right-click `popup_menu`, and accessible
+/// Supports click selection, double-click open, right-click `popup_menu_at`, and accessible
 /// inline quick action buttons (`打开` / `定位文件夹` / `复制路径`).
 pub fn result_row(at: Position) -> impl IntoElement {
     let row = computed(move || store::result_at(at.index()));
     let is_selected = move || store::selected_index() == Some(at.index());
 
-    view()
-        .w_full()
+    table_row_shell(|| ControlDensity::Standard, is_selected)
         .h(px(34.0))
         .px_4()
-        .flex_row()
-        .items_center()
         .gap_3()
+        .border_color(move || border_color(BorderRole::Subtle).opacity(0.45))
         .bg(move || {
             if is_selected() {
-                theme().accent
+                control_color(ControlRole::Selected)
             } else {
-                theme().background
+                surface_color(SurfaceRole::Base)
             }
-        })
-        .hover(move |s| {
-            s.bg(move || {
-                if is_selected() {
-                    theme().accent
-                } else {
-                    theme().muted
-                }
-            })
         })
         .on_context_menu(move |e: &ContextMenuEvent| {
             let idx = untracked(|| at.index());
@@ -499,7 +495,7 @@ pub fn result_row(at: Position) -> impl IntoElement {
                                 if is_selected() {
                                     theme().accent_foreground
                                 } else {
-                                    theme().foreground
+                                    text_color_role(TextRole::Primary)
                                 }
                             }),
                         ),
@@ -519,7 +515,7 @@ pub fn result_row(at: Position) -> impl IntoElement {
                             if is_selected() {
                                 theme().accent_foreground
                             } else {
-                                theme().muted_foreground
+                                text_color_role(TextRole::Secondary)
                             }
                         }),
                     ),
@@ -539,7 +535,7 @@ pub fn result_row(at: Position) -> impl IntoElement {
                             if is_selected() {
                                 theme().accent_foreground
                             } else {
-                                theme().muted_foreground
+                                text_color_role(TextRole::Secondary)
                             }
                         }),
                     ),
@@ -561,7 +557,7 @@ pub fn result_row(at: Position) -> impl IntoElement {
                             if is_selected() {
                                 theme().accent_foreground
                             } else {
-                                theme().muted_foreground
+                                text_color_role(TextRole::Secondary)
                             }
                         }),
                     ),
@@ -642,19 +638,21 @@ fn show_row_context_menu(row: &SearchRow, at: Point<Points>) {
     );
 }
 
-/// Clickable global-hotkey pill shown in the bottom status bar.
+/// Clickable global-hotkey pill shown in the bottom status bar (`C01` + `H`/`P`).
 pub fn clickable_hotkey_badge(
     label: impl Fn() -> String + 'static,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    let reduced = reduce_motion();
     view().tooltip(hint_tooltip("点击设置全局召唤快捷键")).child(
         base_button()
             .on_press(on_press)
             .accessibility_label("配置全局快捷键")
-            .rounded_full()
+            .rounded(move || radius_tier(RadiusTier::Full))
             .hover(|s| s.opacity(0.85))
-            .when(!reduced, |b| b.active(|s| s.scale(0.97)))
+            .active(|s| s.scale(move || effective_scale(PRESS_SCALE)))
+            .transition()
+            .ease_out()
+            .duration(move || effective_duration_for(MotionToken::Hover))
             .focus_visible(focus_ring)
             .child(hotkey_badge(label)),
     )
@@ -678,8 +676,8 @@ pub fn inline_notice_banner(
         .justify_between()
         .gap_3()
         .border_b_1()
-        .border_color(move || theme().border)
-        .bg(move || theme().muted)
+        .border_color(move || border_color(BorderRole::Subtle))
+        .bg(move || tone.surface_color())
         .child(
             view()
                 .flex_1()
@@ -687,14 +685,16 @@ pub fn inline_notice_banner(
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(svg_icon(icon_markup, 14.0, move || tone.color()))
+                .child(svg_icon(icon_markup, 14.0, move || {
+                    tone.foreground_color()
+                }))
                 .child(
                     text(message)
                         .flex_1()
                         .min_w(px(0.0))
                         .number_of_lines(2)
                         .text_xs()
-                        .text_color(move || theme().foreground),
+                        .text_color(move || text_color_role(TextRole::Primary)),
                 ),
         );
 
@@ -709,4 +709,3 @@ pub fn inline_notice_banner(
 
     row
 }
-

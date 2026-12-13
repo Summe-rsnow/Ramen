@@ -1,8 +1,14 @@
 //! Unit tests for Ramen's store models, preferences, selection, and dialog state.
 
 use bento::hotkey::HotkeyBinding;
+use bento::keymap::{
+    actions as keymap_actions, validate_desktop_shortcut, KeymapRebindError, PersistedKeymap,
+    ShortcutValidationError,
+};
 use bento::shell::{CloseBehavior, ThemeMode};
+use nsh_core::platform::Os;
 
+use super::keymap::{build_ramen_keymap_registry, ACTION_SYNTAX_HELP};
 use super::state::{DaemonUiState, RamenPrefs, SearchRow};
 use crate::goz::{DaemonConnectionState, FileIconKind, ResultItem};
 
@@ -135,4 +141,47 @@ fn search_row_handles_drive_roots_unicode_and_special_filenames() {
     assert_eq!(drive_root.file_name.as_str(), r"C:\");
     assert_eq!(drive_root.parent_dir.as_str(), "");
     assert_eq!(drive_root.icon_kind, FileIconKind::Folder);
+}
+
+#[test]
+fn ramen_keymap_registry_defaults_reject_f11_detect_conflicts_and_roundtrip_json() {
+    let mut reg = build_ramen_keymap_registry();
+    let os = Os::Windows;
+
+    assert_eq!(reg.effective_shortcut(keymap_actions::APP_SETTINGS), Some("mod+,"));
+    assert_eq!(reg.effective_shortcut(keymap_actions::SEARCH_FOCUS), Some("mod+f"));
+    assert_eq!(reg.effective_shortcut(keymap_actions::APP_REFRESH), Some("mod+r"));
+    assert_eq!(reg.effective_shortcut(keymap_actions::NAVIGATION_BACK), Some("alt+left"));
+    assert_eq!(reg.effective_shortcut(keymap_actions::WINDOW_FULLSCREEN), Some("alt+enter"));
+    assert_eq!(reg.effective_shortcut(ACTION_SYNTAX_HELP), Some("mod+/"));
+
+    for action in reg.actions() {
+        let raw = reg.effective_shortcut(&action.id).unwrap();
+        assert!(
+            validate_desktop_shortcut(raw, os).is_ok(),
+            "default shortcut for {} must be non-reserved",
+            action.id
+        );
+    }
+
+    assert!(matches!(
+        reg.rebind(keymap_actions::WINDOW_FULLSCREEN, "F11", os),
+        Err(KeymapRebindError::Validation(ShortcutValidationError::Reserved { .. }))
+    ));
+
+    assert!(matches!(
+        reg.rebind(keymap_actions::SEARCH_FOCUS, "ctrl+,", os),
+        Err(KeymapRebindError::Conflict { ref existing_action_id, .. })
+            if existing_action_id == keymap_actions::APP_SETTINGS
+    ));
+
+    reg.rebind(keymap_actions::SEARCH_FOCUS, "ctrl+shift+k", os).unwrap();
+    let json = reg.to_persisted().to_json_string().unwrap();
+    let parsed = PersistedKeymap::from_json_str(&json).unwrap();
+    let mut restored = build_ramen_keymap_registry();
+    restored.apply_persisted(&parsed, os);
+    assert_eq!(
+        restored.effective_shortcut(keymap_actions::SEARCH_FOCUS),
+        Some("ctrl+shift+k")
+    );
 }

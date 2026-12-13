@@ -302,7 +302,7 @@ pub fn reveal_entry(row: &SearchRow) {
 
 /// Copies `value` to the system clipboard and displays a confirmation or failure toast.
 pub fn copy_path(value: &str, kind_label: &str) {
-    let answer = set_clipboard(value);
+    let answer = set_clipboard_text(value);
     let text = value.to_owned();
     let label = kind_label.to_owned();
     Owner::detached().run(|| {

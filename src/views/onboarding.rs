@@ -1,13 +1,13 @@
 //! Service onboarding and recovery view shown when `gozd` v0.7.2 is not yet connected.
 
-use nsh_base::theme;
+use bento::motion::is_reduced_motion;
 use nsh_core::prelude::*;
 
 use crate::goz::{DaemonServiceState, PINNED_GOZ_VERSION};
 use crate::store::{self, DaemonUiState};
 use crate::ui::{
-    action, action_busy, action_disabled, card, empty_state, icons, status_badge, ButtonKind,
-    ValueTone,
+    action, action_busy, action_disabled, border_color, card, empty_state, icons, radius_tier,
+    status_badge, text_color_role, BorderRole, ButtonKind, RadiusTier, TextRole, ValueTone,
 };
 
 /// Renders either a brief connecting view or an actionable service onboarding/recovery card.
@@ -230,7 +230,7 @@ fn onboarding_card_shell(
                                         .role(AccessibilityRole::Header)
                                         .text_base()
                                         .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(move || theme().foreground),
+                                        .text_color(move || text_color_role(TextRole::Primary)),
                                 ),
                         )
                         .child(status_badge(badge_label, tone)),
@@ -238,23 +238,36 @@ fn onboarding_card_shell(
                 .child(
                     text(body)
                         .text_xs()
-                        .text_color(move || theme().muted_foreground),
+                        .text_color(move || text_color_role(TextRole::Secondary)),
                 )
                 .child(when(store::service_action_busy, || {
                     view()
                         .px_3()
                         .py_2()
-                        .rounded(crate::ui::radius)
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .rounded(move || radius_tier(RadiusTier::Md))
                         .border_1()
-                        .border_color(move || theme().border)
-                        .bg(move || theme().muted)
+                        .border_color(move || border_color(BorderRole::Subtle))
+                        .bg(move || ValueTone::Info.surface_color())
+                        .child(
+                            view()
+                                .size(px(14.0))
+                                .items_center()
+                                .justify_center()
+                                .style_when(move || !is_reduced_motion(), |s| s.animate_spin())
+                                .child(icons::svg_icon(icons::ROTATE_CW, 13.0, move || {
+                                    ValueTone::Info.foreground_color()
+                                })),
+                        )
                         .child(
                             text(move || {
                                 store::service_action_label()
                                     .unwrap_or_else(|| "正在处理服务请求…".to_owned())
                             })
                             .text_xs()
-                            .text_color(move || theme().foreground),
+                            .text_color(move || text_color_role(TextRole::Primary)),
                         )
                 }))
                 .child(when(
@@ -263,16 +276,24 @@ fn onboarding_card_shell(
                         view()
                             .px_3()
                             .py_2()
-                            .rounded(crate::ui::radius)
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .rounded(move || radius_tier(RadiusTier::Md))
                             .border_1()
-                            .border_color(move || theme().destructive)
-                            .bg(move || theme().muted)
+                            .border_color(move || ValueTone::Bad.color().opacity(0.45))
+                            .bg(move || ValueTone::Bad.surface_color())
+                            .child(icons::svg_icon(icons::ALERT_CIRCLE, 13.0, move || {
+                                ValueTone::Bad.foreground_color()
+                            }))
                             .child(
                                 text(move || {
                                     store::service_action_error().unwrap_or_default()
                                 })
+                                .flex_1()
+                                .min_w(px(0.0))
                                 .text_xs()
-                                .text_color(move || theme().destructive),
+                                .text_color(move || ValueTone::Bad.foreground_color()),
                             )
                     },
                 ))
