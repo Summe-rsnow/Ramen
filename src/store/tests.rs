@@ -2,13 +2,13 @@
 
 use bento::hotkey::HotkeyBinding;
 use bento::keymap::{
-    actions as keymap_actions, validate_desktop_shortcut, KeymapRebindError, PersistedKeymap,
-    ShortcutValidationError,
+    KeymapRebindError, PersistedKeymap, ShortcutValidationError, actions as keymap_actions,
+    validate_desktop_shortcut,
 };
 use bento::shell::{CloseBehavior, ThemeMode};
 use nsh_core::platform::Os;
 
-use super::keymap::{build_ramen_keymap_registry, ACTION_SYNTAX_HELP};
+use super::keymap::{ACTION_SYNTAX_HELP, build_ramen_keymap_registry};
 use super::state::{DaemonUiState, RamenPrefs, SearchRow};
 use crate::goz::{DaemonConnectionState, FileIconKind, ResultItem};
 
@@ -148,11 +148,26 @@ fn ramen_keymap_registry_defaults_reject_f11_detect_conflicts_and_roundtrip_json
     let mut reg = build_ramen_keymap_registry();
     let os = Os::Windows;
 
-    assert_eq!(reg.effective_shortcut(keymap_actions::APP_SETTINGS), Some("mod+,"));
-    assert_eq!(reg.effective_shortcut(keymap_actions::SEARCH_FOCUS), Some("mod+f"));
-    assert_eq!(reg.effective_shortcut(keymap_actions::APP_REFRESH), Some("mod+r"));
-    assert_eq!(reg.effective_shortcut(keymap_actions::NAVIGATION_BACK), Some("alt+left"));
-    assert_eq!(reg.effective_shortcut(keymap_actions::WINDOW_FULLSCREEN), Some("alt+enter"));
+    assert_eq!(
+        reg.effective_shortcut(keymap_actions::APP_SETTINGS),
+        Some("mod+,")
+    );
+    assert_eq!(
+        reg.effective_shortcut(keymap_actions::SEARCH_FOCUS),
+        Some("mod+f")
+    );
+    assert_eq!(
+        reg.effective_shortcut(keymap_actions::APP_REFRESH),
+        Some("mod+r")
+    );
+    assert_eq!(
+        reg.effective_shortcut(keymap_actions::NAVIGATION_BACK),
+        Some("alt+left")
+    );
+    assert_eq!(
+        reg.effective_shortcut(keymap_actions::WINDOW_FULLSCREEN),
+        Some("alt+enter")
+    );
     assert_eq!(reg.effective_shortcut(ACTION_SYNTAX_HELP), Some("mod+/"));
 
     for action in reg.actions() {
@@ -166,7 +181,9 @@ fn ramen_keymap_registry_defaults_reject_f11_detect_conflicts_and_roundtrip_json
 
     assert!(matches!(
         reg.rebind(keymap_actions::WINDOW_FULLSCREEN, "F11", os),
-        Err(KeymapRebindError::Validation(ShortcutValidationError::Reserved { .. }))
+        Err(KeymapRebindError::Validation(
+            ShortcutValidationError::Reserved { .. }
+        ))
     ));
 
     assert!(matches!(
@@ -175,7 +192,8 @@ fn ramen_keymap_registry_defaults_reject_f11_detect_conflicts_and_roundtrip_json
             if existing_action_id == keymap_actions::APP_SETTINGS
     ));
 
-    reg.rebind(keymap_actions::SEARCH_FOCUS, "ctrl+shift+k", os).unwrap();
+    reg.rebind(keymap_actions::SEARCH_FOCUS, "ctrl+shift+k", os)
+        .unwrap();
     let json = reg.to_persisted().to_json_string().unwrap();
     let parsed = PersistedKeymap::from_json_str(&json).unwrap();
     let mut restored = build_ramen_keymap_registry();

@@ -2,7 +2,7 @@
 //! UAC service management (`gozd` v0.7.2), file/clipboard launchers, and release checks.
 
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use bento::updater::trigger_update_check;
@@ -47,7 +47,8 @@ pub fn start_engine_poller() {
     let engine = ensure_engine();
     engine.lock().probe_daemon();
 
-    set_interval(Duration::from_millis(32), || {
+    let status_poll_ticks = std::cell::Cell::new(0u32);
+    set_interval(Duration::from_millis(32), move || {
         if is_test_seeded() {
             return;
         }
@@ -76,6 +77,25 @@ pub fn start_engine_poller() {
                     // `SearchEngine` automatically queues status + optional search refresh on IndexChanged.
                 }
             }
+        }
+
+        // Poll daemon status every ~1.5s while indexing is still incomplete (`ISSUE-010`)
+        // so the UI transitions to Live automatically without requiring manual refresh.
+        let still_indexing = matches!(
+            super::daemon::daemon_state_untracked(),
+            super::state::DaemonUiState::Connected { ready: false, .. }
+        ) || (super::daemon::is_connected()
+            && untracked(super::search::volumes_incomplete));
+        if still_indexing {
+            let next = status_poll_ticks.get().wrapping_add(1);
+            status_poll_ticks.set(next);
+            if next.is_multiple_of(48)
+                && let Some(engine) = current_engine()
+            {
+                engine.lock().request_status();
+            }
+        } else {
+            status_poll_ticks.set(0);
         }
     });
 }
@@ -253,7 +273,7 @@ pub fn uninstall_service_action() {
                 let exe = installed_gozd_path()
                     .filter(|p| p.is_file())
                     .or_else(locate_gozd_binary)
-                    .unwrap_or_else(PathBuf::new);
+                    .unwrap_or_default();
                 uninstall_service(&exe)
             })
             .await;
@@ -298,6 +318,26 @@ pub fn reveal_entry(row: &SearchRow) {
     if let Err(err) = bento::shell::reveal_in_file_manager(Path::new(row.item.path.as_str())) {
         notices().notify_bad(format!("无法在文件管理器中显示：{err}"));
     }
+}
+
+/// Safely moves a matched file or directory to the OS Recycle Bin / Trash via NSH 0.10.0 `move_to_trash`.
+pub fn trash_entry(row: &SearchRow) {
+    let path = row.item.path.clone();
+    let name = row.file_name.to_string();
+    let answer = bento::shell::move_to_trash_async(path);
+    Owner::detached().run(|| {
+        spawn(async move {
+            match answer.await {
+                Ok(_) => {
+                    notices().notify_ok(format!("已移至回收站：{name}"));
+                    submit_search_immediate();
+                }
+                Err(err) => {
+                    notices().notify_bad(format!("移至回收站失败（{name}）：{err}"));
+                }
+            }
+        });
+    });
 }
 
 /// Copies `value` to the system clipboard and displays a confirmation or failure toast.

@@ -8,8 +8,8 @@ pub mod store;
 pub mod ui;
 pub mod views;
 
-use bento::ui::{surface_color, text_color_role, SurfaceRole, TextRole};
 use bento::AppMeta;
+use bento::ui::{SurfaceRole, TextRole, surface_color, text_color_role};
 use nsh_core::prelude::*;
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");

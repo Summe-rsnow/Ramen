@@ -9,15 +9,15 @@
 use bento::hotkey::{bind_global_hotkey, toggle_window_visibility};
 use bento::keymap::{actions as keymap_actions, bind_desktop_keymap};
 use bento::shell::{
-    about_icon_button, autostart_tray_item, bind_close_handler, close_behavior_submenu,
-    confirm_close_dialog, register_quit_cleanup, remember_window_placement,
-    restore_and_focus_window, save_window_placement, title_bar_autostart_toggle,
-    title_bar_brand_clickable, title_bar_right_with_theme, title_bar_shell,
-    toggle_window_fullscreen, CloseBehavior, DEFAULT_WINDOW_PLACEMENT_KEY,
+    CloseBehavior, DEFAULT_WINDOW_PLACEMENT_KEY, about_icon_button, autostart_tray_item,
+    bind_aux_navigation, bind_close_handler, close_behavior_submenu, confirm_close_dialog,
+    register_quit_cleanup, remember_window_placement, restore_and_focus_window,
+    save_window_placement, title_bar_autostart_toggle, title_bar_brand_clickable,
+    title_bar_right_with_theme, title_bar_shell, toggle_window_fullscreen,
 };
 use nsh_base::theme;
 use nsh_core::element::desktop::{
-    current_window, on_reopen, quit, set_tray, tray, MenuItem, WindowRef,
+    MenuItem, WindowRef, current_window, on_reopen, quit, set_tray, tray,
 };
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
@@ -26,8 +26,8 @@ use crate::dialogs;
 use crate::goz::PINNED_GOZ_VERSION;
 use crate::store::{self, DaemonUiState};
 use crate::ui::{
-    format_count, icon_action_spinning_with_tip, icon_action_with_tip, icons, status_badge,
-    surface_color, IconKind, SurfaceRole, ValueTone,
+    IconKind, SurfaceRole, ValueTone, format_count, icon_action_spinning_with_tip,
+    icon_action_with_tip, icons, status_badge, surface_color,
 };
 use crate::views;
 
@@ -46,18 +46,14 @@ pub fn screen() -> impl IntoElement {
     // System-wide summon shortcut (default: Alt+Space, enabled)
     let win_hotkey = win.clone();
     let search_ref_hotkey = search_input_ref;
-    bind_global_hotkey(
-        store::global_hotkey,
-        store::set_hotkey_status,
-        move || {
-            let was_visible_focused = untracked(|| win_hotkey.state())
-                .is_some_and(|st| st.visible && st.focused && !st.minimized);
-            toggle_window_visibility(&win_hotkey);
-            if !was_visible_focused {
-                search_ref_hotkey.focus();
-            }
-        },
-    );
+    bind_global_hotkey(store::global_hotkey, store::set_hotkey_status, move || {
+        let was_visible_focused = untracked(|| win_hotkey.state())
+            .is_some_and(|st| st.visible && st.focused && !st.minimized);
+        toggle_window_visibility(&win_hotkey);
+        if !was_visible_focused {
+            search_ref_hotkey.focus();
+        }
+    });
 
     // Background SearchEngine event poller (32ms) and floating notice auto-dismiss
     store::start_engine_poller();
@@ -193,12 +189,7 @@ pub fn screen() -> impl IntoElement {
 
         let move_and_scroll = move |delta: isize| {
             if let Some(next_idx) = store::move_selection(delta) {
-                results_list_ref.scroll_to_index(
-                    next_idx as u32,
-                    percentage(0.5),
-                    px(0.0),
-                    false,
-                );
+                results_list_ref.scroll_to_index(next_idx as u32, percentage(0.5), px(0.0), false);
             }
         };
 
@@ -282,35 +273,47 @@ pub fn screen() -> impl IntoElement {
         }
     });
 
-    view()
-        .flex_1()
-        .relative()
-        .bg(move || surface_color(SurfaceRole::Base))
-        .child(title_bar())
-        .child(views::search_workspace(
-            search_input_ref,
-            results_list_ref,
-            search_focused,
-            search_has_selection,
-        ))
-        // Floating notice toast (hidden while modal dialogs are open)
-        .child(store::notices().overlay(move || !any_dialog_open()))
-        // Modal overlays (later items sit above earlier items)
-        .child(dialogs::about_dialog_overlay())
-        .child(dialogs::settings_dialog_overlay())
-        .child(dialogs::syntax_help_overlay(search_input_ref))
-        .child(dialogs::confirm_uninstall_overlay())
-        .child(when(
-            move || close_confirm_open.get(),
-            move || {
-                confirm_close_dialog(
-                    close_confirm_open,
-                    win.clone(),
-                    crate::APP_META.name,
-                    store::set_close_behavior,
-                )
-            },
-        ))
+    bind_aux_navigation(
+        view()
+            .flex_1()
+            .relative()
+            .bg(move || surface_color(SurfaceRole::Base))
+            .child(title_bar())
+            .child(views::search_workspace(
+                search_input_ref,
+                results_list_ref,
+                search_focused,
+                search_has_selection,
+            ))
+            // Floating notice toast (hidden while modal dialogs are open)
+            .child(store::notices().overlay(move || !any_dialog_open()))
+            // Modal overlays (later items sit above earlier items)
+            .child(dialogs::about_dialog_overlay())
+            .child(dialogs::settings_dialog_overlay())
+            .child(dialogs::syntax_help_overlay(search_input_ref))
+            .child(dialogs::confirm_uninstall_overlay())
+            .child(when(
+                move || close_confirm_open.get(),
+                move || {
+                    confirm_close_dialog(
+                        close_confirm_open,
+                        win.clone(),
+                        crate::APP_META.name,
+                        store::set_close_behavior,
+                    )
+                },
+            )),
+        || {
+            if store::scope().is_some() {
+                store::set_scope(None);
+            } else if !store::query_untracked().is_empty() {
+                store::clear_query();
+            } else if store::selected_index_untracked().is_some() {
+                store::set_selected_index(None);
+            }
+        },
+        || {},
+    )
 }
 
 fn install_system_tray(win: &WindowRef, search_input_ref: ElementRef) {
@@ -321,7 +324,10 @@ fn install_system_tray(win: &WindowRef, search_input_ref: ElementRef) {
     effect(move || {
         let behavior = store::close_behavior();
         let tooltip = if daemon_connected.get() {
-            format!("Ramen v{} — 已连接 goz v{PINNED_GOZ_VERSION}", crate::APP_VERSION)
+            format!(
+                "Ramen v{} — 已连接 goz v{PINNED_GOZ_VERSION}",
+                crate::APP_VERSION
+            )
         } else {
             format!("Ramen v{} — Windows 全盘文件极速搜索", crate::APP_VERSION)
         };
@@ -393,7 +399,7 @@ fn title_bar() -> impl IntoElement {
             if !version_matches {
                 "版本不匹配".to_owned()
             } else if !ready || store::volumes_incomplete() {
-                "索引构建中".to_owned()
+                store::indexing_progress_summary().unwrap_or_else(|| "索引构建中".to_owned())
             } else {
                 let entries = store::total_indexed_entries();
                 if entries > 0 {
@@ -443,25 +449,28 @@ fn title_bar() -> impl IntoElement {
             IconKind::Secondary,
             icons::REFRESH,
             "刷新或重新连接",
-            move || {
-                match store::desktop_keymap_label(keymap_actions::APP_REFRESH) {
-                    Some(label) => SharedString::from(format!("重新检测 gozd 服务并刷新结果 ({label})")),
-                    None => SharedString::from("重新检测 gozd 服务并刷新结果"),
+            move || match store::desktop_keymap_label(keymap_actions::APP_REFRESH) {
+                Some(label) => {
+                    SharedString::from(format!("重新检测 gozd 服务并刷新结果 ({label})"))
                 }
+                None => SharedString::from("重新检测 gozd 服务并刷新结果"),
             },
             store::service_action_busy,
-            || matches!(store::daemon_state(), DaemonUiState::Connecting) || store::service_action_busy(),
+            || {
+                matches!(store::daemon_state(), DaemonUiState::Connecting)
+                    || store::service_action_busy()
+            },
             store::reconnect_or_refresh,
         ))
         .child(icon_action_with_tip(
             IconKind::Secondary,
             icons::SETTINGS,
             "设置与快捷键",
-            move || {
-                match store::desktop_keymap_label(keymap_actions::APP_SETTINGS) {
-                    Some(label) => SharedString::from(format!("设置、全局快捷键与 gozd 服务 ({label})")),
-                    None => SharedString::from("设置、全局快捷键与 gozd 服务"),
+            move || match store::desktop_keymap_label(keymap_actions::APP_SETTINGS) {
+                Some(label) => {
+                    SharedString::from(format!("设置、全局快捷键与 gozd 服务 ({label})"))
                 }
+                None => SharedString::from("设置、全局快捷键与 gozd 服务"),
             },
             || false,
             || store::set_settings_open(true),

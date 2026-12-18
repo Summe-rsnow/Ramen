@@ -7,12 +7,12 @@ use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
 
 use super::state::{
-    AboutOpen, CloseBehaviorState, DaemonConnState, DaemonUiState, GlobalHotkeyState,
-    HotkeyStatusState, MatchCase, RamenPrefs, SettingsOpen, SyntaxHelpOpen, ThemeModeState,
-    UninstallConfirmOpen, AutoRefreshState, about_open_sig, auto_refresh_sig,
-    close_behavior_sig, daemon_conn_sig, global_hotkey_sig, hotkey_status_sig, is_test_seeded,
-    match_case_sig, settings_open_sig, syntax_help_open_sig, theme_mode_sig,
-    uninstall_confirm_open_sig, update_status_sig,
+    AboutOpen, AutoRefreshState, CloseBehaviorState, DaemonConnState, DaemonUiState,
+    GlobalHotkeyState, HotkeyStatusState, MatchCase, RamenPrefs, SettingsOpen, SyntaxHelpOpen,
+    ThemeModeState, UninstallConfirmOpen, about_open_sig, auto_refresh_sig, close_behavior_sig,
+    daemon_conn_sig, global_hotkey_sig, hotkey_status_sig, is_test_seeded, match_case_sig,
+    settings_open_sig, syntax_help_open_sig, theme_mode_sig, uninstall_confirm_open_sig,
+    update_status_sig,
 };
 
 const PREFS_STORAGE_KEY: &str = "ramen.prefs.v1";

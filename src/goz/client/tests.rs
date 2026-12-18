@@ -8,8 +8,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use goz_core::proto::{
-    DaemonStatus, ProtoError, QueryRequest, QueryResults, Response, ResultItem,
-    encode_response_frame, feature, PROTO_VERSION,
+    DaemonStatus, PROTO_VERSION, ProtoError, QueryRequest, QueryResults, Response, ResultItem,
+    encode_response_frame, feature,
 };
 use goz_core::types::{SortDir, SortKey, SortSpec};
 use parking_lot::{Condvar, Mutex};
@@ -239,7 +239,10 @@ fn search_engine_generation_coalesces_and_drains_events_fifo() {
     };
 
     // Simulate rapid typing: gen 1 is overwritten by gen 2 before worker pops.
-    let g1 = shared.latest_gen.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+    let g1 = shared
+        .latest_gen
+        .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+        + 1;
     shared.inbox.lock().pending_search = Some((
         g1,
         SearchParams {
@@ -247,7 +250,10 @@ fn search_engine_generation_coalesces_and_drains_events_fifo() {
             ..SearchParams::default()
         },
     ));
-    let g2 = shared.latest_gen.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
+    let g2 = shared
+        .latest_gen
+        .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+        + 1;
     shared.inbox.lock().pending_search = Some((
         g2,
         SearchParams {
@@ -287,7 +293,10 @@ fn search_engine_generation_coalesces_and_drains_events_fifo() {
 fn hello_and_status_abort_immediately_when_cancelled() {
     let mut pipe = FramedPipe::new(ScriptedPipe::new(Vec::new()));
     let hello_err = pipe.hello_cancellable(&|| true).unwrap_err();
-    assert_eq!(hello_err, ClientError::Protocol("hello cancelled".to_owned()));
+    assert_eq!(
+        hello_err,
+        ClientError::Protocol("hello cancelled".to_owned())
+    );
 
     let status_err = pipe.status_cancellable(&|| true).unwrap_err();
     assert_eq!(

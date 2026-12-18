@@ -151,14 +151,14 @@ pub fn detect_file_kind(name: &str, is_dir: bool) -> FileIconKind {
 
     match ext.to_ascii_lowercase().as_str() {
         "pdf" | "doc" | "docx" | "xls" | "xlsx" | "xlsm" | "ppt" | "pptx" | "txt" | "md"
-        | "rtf" | "csv" | "tsv" | "odt" | "ods" | "odp" | "epub" | "mobi" | "pages"
-        | "numbers" | "key" | "log" => FileIconKind::Document,
+        | "rtf" | "csv" | "tsv" | "odt" | "ods" | "odp" | "epub" | "mobi" | "pages" | "numbers"
+        | "key" | "log" => FileIconKind::Document,
 
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico" | "tif" | "tiff"
         | "avif" | "heic" | "heif" | "psd" | "jxl" | "cur" => FileIconKind::Image,
 
-        "mp4" | "mkv" | "avi" | "mov" | "wmv" | "flv" | "webm" | "m4v" | "mpg" | "mpeg"
-        | "3gp" | "m2ts" | "mts" | "vob" => FileIconKind::Video,
+        "mp4" | "mkv" | "avi" | "mov" | "wmv" | "flv" | "webm" | "m4v" | "mpg" | "mpeg" | "3gp"
+        | "m2ts" | "mts" | "vob" => FileIconKind::Video,
 
         "mp3" | "wav" | "flac" | "aac" | "ogg" | "oga" | "opus" | "m4a" | "wma" | "aif"
         | "aiff" | "mid" | "midi" => FileIconKind::Audio,
@@ -166,14 +166,15 @@ pub fn detect_file_kind(name: &str, is_dir: bool) -> FileIconKind {
         "zip" | "7z" | "rar" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "cab" | "iso"
         | "jar" => FileIconKind::Archive,
 
-        "rs" | "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "py" | "go" | "c" | "cc"
-        | "cpp" | "cxx" | "h" | "hpp" | "hxx" | "cs" | "java" | "kt" | "kts" | "swift"
-        | "rb" | "php" | "lua" | "zig" | "sh" | "bash" | "zsh" | "ps1" | "psm1" | "html"
-        | "htm" | "css" | "scss" | "sass" | "less" | "json" | "jsonc" | "toml" | "yaml"
-        | "yml" | "xml" | "sql" | "graphql" | "proto" | "gitignore" | "env" => FileIconKind::Code,
+        "rs" | "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "py" | "go" | "c" | "cc" | "cpp"
+        | "cxx" | "h" | "hpp" | "hxx" | "cs" | "java" | "kt" | "kts" | "swift" | "rb" | "php"
+        | "lua" | "zig" | "sh" | "bash" | "zsh" | "ps1" | "psm1" | "html" | "htm" | "css"
+        | "scss" | "sass" | "less" | "json" | "jsonc" | "toml" | "yaml" | "yml" | "xml" | "sql"
+        | "graphql" | "proto" | "gitignore" | "env" => FileIconKind::Code,
 
-        "exe" | "msi" | "msix" | "bat" | "cmd" | "com" | "dll" | "sys" | "scr" | "vbs"
-        | "lnk" => FileIconKind::Executable,
+        "exe" | "msi" | "msix" | "bat" | "cmd" | "com" | "dll" | "sys" | "scr" | "vbs" | "lnk" => {
+            FileIconKind::Executable
+        }
 
         _ => FileIconKind::Other,
     }
@@ -186,7 +187,10 @@ mod tests {
 
     #[test]
     fn compose_query_combines_category_and_input() {
-        assert_eq!(compose_query("  cargo.toml ", FileCategory::All), "cargo.toml");
+        assert_eq!(
+            compose_query("  cargo.toml ", FileCategory::All),
+            "cargo.toml"
+        );
         assert_eq!(compose_query("", FileCategory::All), "");
         assert_eq!(compose_query("", FileCategory::Folders), "folder:");
         assert_eq!(
@@ -194,9 +198,15 @@ mod tests {
             "folder: target"
         );
         assert_eq!(compose_query("icon", FileCategory::Images), "pic: icon");
-        assert_eq!(compose_query("trailer", FileCategory::Videos), "video: trailer");
+        assert_eq!(
+            compose_query("trailer", FileCategory::Videos),
+            "video: trailer"
+        );
         assert_eq!(compose_query("track", FileCategory::Audio), "audio: track");
-        assert_eq!(compose_query("backup", FileCategory::Archives), "zip: backup");
+        assert_eq!(
+            compose_query("backup", FileCategory::Archives),
+            "zip: backup"
+        );
     }
 
     #[test]
@@ -204,7 +214,10 @@ mod tests {
         for cat in FileCategory::ALL {
             let composed = compose_query("report", cat);
             parse_query(&composed).unwrap_or_else(|e| {
-                panic!("category {:?} produced invalid goz query '{composed}': {e}", cat)
+                panic!(
+                    "category {:?} produced invalid goz query '{composed}': {e}",
+                    cat
+                )
             });
             let empty_only = compose_query("", cat);
             parse_query(&empty_only).unwrap_or_else(|e| {
@@ -259,7 +272,10 @@ mod tests {
         assert_eq!(split_path(r"C:\main.rs"), (r"C:\", "main.rs"));
         assert_eq!(split_path(r"C:\"), ("", r"C:\"));
         assert_eq!(split_path("C:"), ("", "C:"));
-        assert_eq!(split_path(r"\\server\share\notes.txt"), (r"\\server\share", "notes.txt"));
+        assert_eq!(
+            split_path(r"\\server\share\notes.txt"),
+            (r"\\server\share", "notes.txt")
+        );
         assert_eq!(split_path("readme.md"), ("", "readme.md"));
         assert_eq!(split_path("/usr/local/bin/rg"), ("/usr/local/bin", "rg"));
         assert_eq!(split_path("/etc"), ("/", "etc"));
@@ -270,15 +286,27 @@ mod tests {
     fn detect_file_kind_classifies_dirs_and_extensions() {
         assert_eq!(detect_file_kind("src", true), FileIconKind::Folder);
         assert_eq!(detect_file_kind("folder.png", true), FileIconKind::Folder);
-        assert_eq!(detect_file_kind(r"C:\app\main.RS", false), FileIconKind::Code);
+        assert_eq!(
+            detect_file_kind(r"C:\app\main.RS", false),
+            FileIconKind::Code
+        );
         assert_eq!(detect_file_kind("Dockerfile", false), FileIconKind::Code);
         assert_eq!(detect_file_kind("notes.PDF", false), FileIconKind::Document);
         assert_eq!(detect_file_kind("hero.webp", false), FileIconKind::Image);
         assert_eq!(detect_file_kind("clip.MKV", false), FileIconKind::Video);
         assert_eq!(detect_file_kind("song.flac", false), FileIconKind::Audio);
-        assert_eq!(detect_file_kind("release.zip", false), FileIconKind::Archive);
-        assert_eq!(detect_file_kind("gozd.EXE", false), FileIconKind::Executable);
-        assert_eq!(detect_file_kind(r"C:\foo.bar\README", false), FileIconKind::Other);
+        assert_eq!(
+            detect_file_kind("release.zip", false),
+            FileIconKind::Archive
+        );
+        assert_eq!(
+            detect_file_kind("gozd.EXE", false),
+            FileIconKind::Executable
+        );
+        assert_eq!(
+            detect_file_kind(r"C:\foo.bar\README", false),
+            FileIconKind::Other
+        );
         assert_eq!(detect_file_kind("noext", false), FileIconKind::Other);
     }
 }

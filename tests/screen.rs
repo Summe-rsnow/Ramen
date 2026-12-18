@@ -4,9 +4,7 @@
 
 use std::time::Duration;
 
-use nsh_app_ramen::goz::{
-    DaemonServiceState, DaemonStatus, ResultItem, VolumePhase, VolumeStatus,
-};
+use nsh_app_ramen::goz::{DaemonServiceState, DaemonStatus, ResultItem, VolumePhase, VolumeStatus};
 use nsh_app_ramen::{shell, store};
 use nsh_base::theme;
 use nsh_core::Checked;
@@ -128,13 +126,7 @@ fn OnboardingStoppedApp() -> impl IntoElement {
 
 #[component]
 fn SeededWorkspaceApp() -> impl IntoElement {
-    store::seed_results_for_test(
-        sample_items(),
-        sample_status(true, true),
-        false,
-        true,
-        true,
-    );
+    store::seed_results_for_test(sample_items(), sample_status(true, true), false, true, true);
     seeded_shell_wrapper()
 }
 
@@ -242,9 +234,11 @@ fn app_shell_renders_titlebar_order_theme_and_dialogs() -> Result<(), String> {
 fn offline_onboarding_shows_not_installed_and_stopped_actions() -> Result<(), String> {
     let mut not_installed = start_desktop::<OnboardingNotInstalledApp>(1040.0, 680.0)?;
     not_installed.wait_for("安装并启用全盘高速索引服务")?;
-    assert!(not_installed
-        .screen()
-        .shows("一键安装并启动服务 (goz v0.7.2)"));
+    assert!(
+        not_installed
+            .screen()
+            .shows("一键安装并启动服务 (goz v0.7.2)")
+    );
     assert!(not_installed.screen().shows("重新检测"));
     assert!(not_installed.screen().shows("打开服务设置…"));
 
@@ -263,7 +257,7 @@ fn seeded_search_filter_sort_mismatch_selection_and_context_menu() -> Result<(),
 
     // Version mismatch banner + status bar indicators
     assert!(app.screen().shows("升级到 goz v0.7.2"));
-    assert!(app.screen().shows("索引构建中（结果可能不完整）"));
+    assert!(app.screen().shows(r"索引构建中 0/1 卷 (C:\)"));
     assert!(app.screen().shows("正在补充大小与时间…"));
     assert!(app.screen().shows("6 项"));
     assert!(app.screen().shows("Alt+Space"));
@@ -479,9 +473,7 @@ fn settings_volume_long_path_truncates_without_clipping_stats_and_hovers() -> Re
     Ok(())
 }
 
-fn find_tray_autostart_action(
-    batch: &nsh_core::MountBatch,
-) -> Option<(u32, Option<bool>)> {
+fn find_tray_autostart_action(batch: &nsh_core::MountBatch) -> Option<(u32, Option<bool>)> {
     use nsh_core::desktop::{DesktopCommand, MenuItem as DesktopMenuItem};
     use nsh_core::{Command, MountItem, ROOT_ID};
 
@@ -540,10 +532,12 @@ fn tray_menu_autostart_toggle_survives_daemon_status_updates() {
         PressEvent, ROOT_ID,
     };
 
-    let mut env = Environment::default();
-    env.os = Os::Windows;
-    env.idiom = Idiom::Desktop;
-    env.window = Size::new(Points(1040.0), Points(680.0));
+    let env = Environment {
+        os: Os::Windows,
+        idiom: Idiom::Desktop,
+        window: Size::new(Points(1040.0), Points(680.0)),
+        ..Default::default()
+    };
 
     let mut core = Core::new(ApproxTextEngine, Size::new(Points(1040.0), Points(680.0)));
     core.set_components(nsh_base::registry());
@@ -657,10 +651,7 @@ fn syntax_help_click_fills_input_triggers_seeded_search_and_focuses_end() -> Res
     app.clear_commands();
     app.press("*.rs")?;
     app.wait_for_gone("goz 搜索语法速查", Duration::from_secs(2))?;
-    assert_eq!(
-        app.screen().input_text("label:搜索全盘文件")?,
-        Some("*.rs")
-    );
+    assert_eq!(app.screen().input_text("label:搜索全盘文件")?, Some("*.rs"));
     app.wait_for("3 项")?;
     assert!(app.screen().shows("main.rs"));
     assert!(app.screen().shows("lib.rs"));
@@ -731,8 +722,10 @@ fn LiveSyntaxDispatchApp() -> impl IntoElement {
                     .items_center()
                     .gap_2()
                     .child(
-                        text(move || format!("__search_gen={}", store::search_generation_for_test()))
-                            .text_xs(),
+                        text(move || {
+                            format!("__search_gen={}", store::search_generation_for_test())
+                        })
+                        .text_xs(),
                     )
                     .child(
                         view()
@@ -757,7 +750,8 @@ fn LiveSyntaxDispatchApp() -> impl IntoElement {
 }
 
 #[test]
-fn syntax_help_click_and_closing_modal_debounce_dispatch_live_search_engine() -> Result<(), String> {
+fn syntax_help_click_and_closing_modal_debounce_dispatch_live_search_engine() -> Result<(), String>
+{
     let mut app = start_desktop::<LiveSyntaxDispatchApp>(1040.0, 680.0)?;
     app.wait_for("__search_gen=0")?;
 
@@ -765,10 +759,7 @@ fn syntax_help_click_and_closing_modal_debounce_dispatch_live_search_engine() ->
     app.wait_for("goz 搜索语法速查")?;
     app.press("*.rs")?;
     app.wait_for_gone("goz 搜索语法速查", Duration::from_secs(2))?;
-    assert_eq!(
-        app.screen().input_text("label:搜索全盘文件")?,
-        Some("*.rs")
-    );
+    assert_eq!(app.screen().input_text("label:搜索全盘文件")?, Some("*.rs"));
     app.wait_for("__search_gen=1")?;
 
     // Even when `store::set_query` (35ms debounce) is called from inside a `when(...)` owner
@@ -792,10 +783,12 @@ fn setup_ramen_core(
     use nsh_core::element::Environment;
     use nsh_core::{ApproxTextEngine, Core};
 
-    let mut env = Environment::default();
-    env.os = Os::Windows;
-    env.idiom = Idiom::Desktop;
-    env.window = Size::new(Points(1040.0), Points(680.0));
+    let env = Environment {
+        os: Os::Windows,
+        idiom: Idiom::Desktop,
+        window: Size::new(Points(1040.0), Points(680.0)),
+        ..Default::default()
+    };
 
     let mut core = Core::new(ApproxTextEngine, Size::new(Points(1040.0), Points(680.0)));
     core.set_components(nsh_base::registry());
@@ -889,7 +882,7 @@ fn has_tray_install(batch: &nsh_core::MountBatch) -> bool {
 
 #[test]
 fn silent_autostart_starts_hidden_in_tray_preserves_placement_and_reopen_focuses_search() {
-    use bento::autostart::{has_silent_launch_arg, AUTOSTART_SILENT_ARG};
+    use bento::autostart::{AUTOSTART_SILENT_ARG, has_silent_launch_arg};
     use bento::shell::DEFAULT_WINDOW_PLACEMENT_KEY;
     use nsh_core::desktop::{WindowEvent, WindowMode, WindowPlacement, WindowRequest, WindowState};
     use nsh_core::element::Root as CoreRoot;
@@ -900,7 +893,10 @@ fn silent_autostart_starts_hidden_in_tray_preserves_placement_and_reopen_focuses
 
     let saved = WindowPlacement::new(
         WindowMode::Normal,
-        Bounds::new(Point::new(px(140.0), px(90.0)), Size::new(px(1080.0), px(700.0))),
+        Bounds::new(
+            Point::new(px(140.0), px(90.0)),
+            Size::new(px(1080.0), px(700.0)),
+        ),
     );
     let saved_json = serde_json::to_string(&saved).unwrap();
     let storage =
@@ -928,7 +924,10 @@ fn silent_autostart_starts_hidden_in_tray_preserves_placement_and_reopen_focuses
     // Hidden window state reported by the OS must not overwrite saved placement.
     let hidden_state_placement = WindowPlacement::new(
         WindowMode::Normal,
-        Bounds::new(Point::new(px(0.0), px(0.0)), Size::new(px(820.0), px(540.0))),
+        Bounds::new(
+            Point::new(px(0.0), px(0.0)),
+            Size::new(px(820.0), px(540.0)),
+        ),
     );
     let mut hidden_state = WindowState::new(hidden_state_placement.bounds, hidden_state_placement);
     hidden_state.visible = false;
@@ -1097,10 +1096,7 @@ fn desktop_keymap_shortcuts_ime_modal_isolation_rebind_conflict_and_reset() -> R
     // IME composition protection (`When::Auto`): compose + typing must not be hijacked.
     app.compose("label:搜索全盘文件", "项目")?;
     app.type_text("label:搜索全盘文件", "*.rs")?;
-    assert_eq!(
-        app.screen().input_text("label:搜索全盘文件")?,
-        Some("*.rs")
-    );
+    assert_eq!(app.screen().input_text("label:搜索全盘文件")?, Some("*.rs"));
     app.wait_for("3 项")?;
     app.press("label:清空搜索")?;
     app.wait_for("6 项")?;
@@ -1146,58 +1142,26 @@ fn desktop_keymap_shortcuts_ime_modal_isolation_rebind_conflict_and_reset() -> R
     assert!(app.screen().shows("设置与服务"));
     assert!(app.screen().shows(r"目录: C:\repo\src"));
 
-    // Start recording `search.focus`, press Escape -> cancels recording without closing Settings.
-    app.press("id:keymap-row-search.focus >> 改绑")?;
-    app.wait_for("label:输入 聚焦搜索框 快捷键")?;
-    app.press_key("escape")?;
-    app.wait_for_gone("label:输入 聚焦搜索框 快捷键", Duration::from_secs(2))?;
+    // Keycap recorder (`ISSUE-004`): toggle recording mode on/off, unbind via clear icon, reset all.
+    app.press("id:keymap-row-search.focus >> role:button >> nth=0")?;
+    app.wait_for("请按下快捷键，Esc 取消")?;
+    app.press("请按下快捷键，Esc 取消")?;
+    app.wait_for_gone("请按下快捷键，Esc 取消", Duration::from_secs(2))?;
     assert!(app.screen().shows("设置与服务"));
 
-    // Rebind validation: reject reserved `F11`, report conflict on `ctrl+,`, then succeed with `ctrl+shift+k`.
-    app.press("id:keymap-row-search.focus >> 改绑")?;
-    app.clear("label:输入 聚焦搜索框 快捷键")?;
-    app.type_text("label:输入 聚焦搜索框 快捷键", "f11")?;
-    app.press("id:keymap-row-search.focus >> 应用")?;
-    app.wait_for("无效或系统保留快捷键：reserved OS shortcut `f11` (it toggles full screen)")?;
+    app.press("id:keymap-row-search.focus >> label:清除快捷键")?;
+    app.wait_for("未设置")?;
 
-    app.clear("label:输入 聚焦搜索框 快捷键")?;
-    app.type_text("label:输入 聚焦搜索框 快捷键", "ctrl+,")?;
-    app.press("id:keymap-row-search.focus >> 应用")?;
-    app.wait_for("替换冲突")?;
+    app.press("恢复全部默认")?;
+    app.wait_for_gone("未设置", Duration::from_secs(2))?;
 
-    app.clear("label:输入 聚焦搜索框 快捷键")?;
-    app.type_text("label:输入 聚焦搜索框 快捷键", "ctrl+shift+k")?;
-    app.press("id:keymap-row-search.focus >> 应用")?;
-    app.wait_for_gone("label:输入 聚焦搜索框 快捷键", Duration::from_secs(2))?;
-    assert!(app.screen().shows("Ctrl+Shift+K"));
-
-    // Close Settings, verify rebound `ctrl+shift+k` focuses search & `alt+left` clears scope.
+    // Close Settings, verify `alt+left` clears active scope.
     app.press("关闭")?;
     app.wait_for_gone("设置与服务", Duration::from_secs(2))?;
-    app.press(r"label:C:\repo\src\main.rs")?;
-    app.clear_commands();
-    app.press_key("ctrl+shift+k")?;
-    assert!(
-        app.screen()
-            .commands()
-            .iter()
-            .any(|(id, cmd)| *id == search_id && matches!(cmd, nsh_core::Command::Focus)),
-        "expected rebound Ctrl+Shift+K to focus search input"
-    );
-
-    // Move focus off input and press `alt+left` (`navigation.back`) to clear active scope.
     app.press(r"label:C:\repo\src\main.rs")?;
     app.press_key("alt+left")?;
     app.wait_for_gone(r"目录: C:\repo\src", Duration::from_secs(2))?;
     app.wait_for("6 项")?;
-
-    // Reset all keymap bindings back to defaults.
-    app.press_key("mod+,")?;
-    app.wait_for("设置与服务")?;
-    app.press("恢复全部默认")?;
-    app.wait_for("Ctrl+F")?;
-    app.press("关闭")?;
-    app.wait_for_gone("设置与服务", Duration::from_secs(2))?;
 
     Ok(())
 }

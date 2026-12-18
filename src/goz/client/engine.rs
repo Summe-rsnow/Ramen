@@ -353,7 +353,10 @@ impl Drop for SearchEngine {
 enum WorkItem {
     Probe,
     Status,
-    Search { generation: u64, params: SearchParams },
+    Search {
+        generation: u64,
+        params: SearchParams,
+    },
 }
 
 fn next_work_item(shared: &EngineShared) -> Option<WorkItem> {
@@ -407,7 +410,9 @@ pub(super) fn emit_connection_error(shared: &EngineShared, err: ClientError) {
     match err {
         ClientError::Unreachable => {
             let svc = query_service_state().unwrap_or(DaemonServiceState::NotInstalled);
-            shared.push_event(EngineEvent::DaemonState(DaemonConnectionState::Offline(svc)));
+            shared.push_event(EngineEvent::DaemonState(DaemonConnectionState::Offline(
+                svc,
+            )));
         }
         ClientError::Untrusted => {
             shared.push_event(EngineEvent::DaemonState(DaemonConnectionState::Untrusted));

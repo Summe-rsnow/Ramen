@@ -158,7 +158,9 @@ impl<P: PipeIo> FramedPipe<P> {
                 if let Some(limit) = expire_at
                     && self.io.now() > limit
                 {
-                    return Err(ClientError::Protocol("daemon did not reply in time".to_owned()));
+                    return Err(ClientError::Protocol(
+                        "daemon did not reply in time".to_owned(),
+                    ));
                 }
                 let step = if deadline.is_some() {
                     POLL_INTERVAL
@@ -223,7 +225,9 @@ impl<P: PipeIo> FramedPipe<P> {
                 })
             }
             Some(Response::Error { message, .. }) => Err(ClientError::Refused(message)),
-            Some(_) => Err(ClientError::Protocol("unexpected reply to Hello".to_owned())),
+            Some(_) => Err(ClientError::Protocol(
+                "unexpected reply to Hello".to_owned(),
+            )),
             None => Err(ClientError::Protocol("hello cancelled".to_owned())),
         }
     }
@@ -244,7 +248,9 @@ impl<P: PipeIo> FramedPipe<P> {
         match self.next_response(Some(READ_DEADLINE), cancelled)? {
             Some(Response::Status(status)) => Ok(status),
             Some(Response::Error { message, .. }) => Err(ClientError::Refused(message)),
-            Some(_) => Err(ClientError::Protocol("unexpected reply to Status".to_owned())),
+            Some(_) => Err(ClientError::Protocol(
+                "unexpected reply to Status".to_owned(),
+            )),
             None => Err(ClientError::Protocol("status cancelled".to_owned())),
         }
     }
@@ -533,7 +539,9 @@ impl GozClient {
         cancelled: &dyn Fn() -> bool,
     ) -> Result<(), ClientError> {
         if cancelled() {
-            return Err(ClientError::Protocol("watch handshake cancelled".to_owned()));
+            return Err(ClientError::Protocol(
+                "watch handshake cancelled".to_owned(),
+            ));
         }
         self.framed.send(&Request::Watch {
             volumes: None,
@@ -542,8 +550,12 @@ impl GozClient {
         match self.framed.next_response(Some(READ_DEADLINE), cancelled)? {
             Some(Response::Watching) => Ok(()),
             Some(Response::Error { message, .. }) => Err(ClientError::Refused(message)),
-            Some(_) => Err(ClientError::Protocol("unexpected reply to Watch".to_owned())),
-            None => Err(ClientError::Protocol("watch handshake cancelled".to_owned())),
+            Some(_) => Err(ClientError::Protocol(
+                "unexpected reply to Watch".to_owned(),
+            )),
+            None => Err(ClientError::Protocol(
+                "watch handshake cancelled".to_owned(),
+            )),
         }
     }
 
@@ -556,7 +568,9 @@ impl GozClient {
         match self.framed.next_response(None, stop)? {
             Some(Response::Changed { volumes }) => Ok(Some(volumes)),
             Some(Response::Error { message, .. }) => Err(ClientError::Refused(message)),
-            Some(_) => Err(ClientError::Protocol("unexpected frame on watch pipe".to_owned())),
+            Some(_) => Err(ClientError::Protocol(
+                "unexpected frame on watch pipe".to_owned(),
+            )),
             None => Ok(None),
         }
     }

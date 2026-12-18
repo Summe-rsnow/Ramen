@@ -6,8 +6,8 @@ use nsh_core::prelude::*;
 use crate::goz::{DaemonServiceState, PINNED_GOZ_VERSION};
 use crate::store::{self, DaemonUiState};
 use crate::ui::{
-    action, action_busy, action_disabled, border_color, card, empty_state, icons, radius_tier,
-    status_badge, text_color_role, BorderRole, ButtonKind, RadiusTier, TextRole, ValueTone,
+    BorderRole, ButtonKind, RadiusTier, TextRole, ValueTone, action, action_busy, action_disabled,
+    border_color, card, empty_state, icons, radius_tier, status_badge, text_color_role,
 };
 
 /// Renders either a brief connecting view or an actionable service onboarding/recovery card.
@@ -80,7 +80,9 @@ fn offline_card(svc: DaemonServiceState) -> impl IntoElement {
             ValueTone::Warn,
             icons::POWER,
         ),
-        DaemonServiceState::Starting | DaemonServiceState::Stopping | DaemonServiceState::Running => (
+        DaemonServiceState::Starting
+        | DaemonServiceState::Stopping
+        | DaemonServiceState::Running => (
             "正在等待索引服务就绪…",
             format!(
                 "Windows 服务管理器正在切换 goz v{PINNED_GOZ_VERSION} 服务状态，稍候即可建立安全管道连接。"
@@ -115,22 +117,19 @@ fn offline_card(svc: DaemonServiceState) -> impl IntoElement {
             )
             .into_element()
         }
-        DaemonServiceState::Starting | DaemonServiceState::Stopping | DaemonServiceState::Running => {
-            action_busy(
-                ButtonKind::Primary,
-                "重新检测",
-                store::service_action_busy,
-                store::reconnect_or_refresh,
-            )
-            .into_element()
-        }
-        DaemonServiceState::UnsupportedPlatform => action_disabled(
-            ButtonKind::Secondary,
-            "仅支持 Windows 服务",
-            || true,
-            || {},
+        DaemonServiceState::Starting
+        | DaemonServiceState::Stopping
+        | DaemonServiceState::Running => action_busy(
+            ButtonKind::Primary,
+            "重新检测",
+            store::service_action_busy,
+            store::reconnect_or_refresh,
         )
         .into_element(),
+        DaemonServiceState::UnsupportedPlatform => {
+            action_disabled(ButtonKind::Secondary, "仅支持 Windows 服务", || true, || {})
+                .into_element()
+        }
     };
 
     let show_secondary_refresh = !matches!(
@@ -200,47 +199,74 @@ fn onboarding_card_shell(
     primary_cta: AnyElement,
     show_secondary_refresh: bool,
 ) -> impl IntoElement {
-    view()
-        .flex_1()
-        .items_center()
-        .justify_center()
-        .p_6()
-        .child(
-            card()
-                .w_full()
-                .max_w(px(540.0))
-                .p_6()
-                .gap_4()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            view()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .flex_row()
-                                .items_center()
-                                .gap_2p5()
-                                .child(icons::svg_icon(icon_markup, 20.0, move || tone.color()))
-                                .child(
-                                    text(title)
-                                        .role(AccessibilityRole::Header)
-                                        .text_base()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(move || text_color_role(TextRole::Primary)),
-                                ),
-                        )
-                        .child(status_badge(badge_label, tone)),
-                )
-                .child(
-                    text(body)
+    view().flex_1().items_center().justify_center().p_6().child(
+        card()
+            .w_full()
+            .max_w(px(540.0))
+            .p_6()
+            .gap_4()
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .flex_row()
+                            .items_center()
+                            .gap_2p5()
+                            .child(icons::svg_icon(icon_markup, 20.0, move || tone.color()))
+                            .child(
+                                text(title)
+                                    .role(AccessibilityRole::Header)
+                                    .text_base()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(move || text_color_role(TextRole::Primary)),
+                            ),
+                    )
+                    .child(status_badge(badge_label, tone)),
+            )
+            .child(
+                text(body)
+                    .text_xs()
+                    .text_color(move || text_color_role(TextRole::Secondary)),
+            )
+            .child(when(store::service_action_busy, || {
+                view()
+                    .px_3()
+                    .py_2()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .rounded(move || radius_tier(RadiusTier::Md))
+                    .border_1()
+                    .border_color(move || border_color(BorderRole::Subtle))
+                    .bg(move || ValueTone::Info.surface_color())
+                    .child(
+                        view()
+                            .size(px(14.0))
+                            .items_center()
+                            .justify_center()
+                            .style_when(move || !is_reduced_motion(), |s| s.animate_spin())
+                            .child(icons::svg_icon(icons::ROTATE_CW, 13.0, move || {
+                                ValueTone::Info.foreground_color()
+                            })),
+                    )
+                    .child(
+                        text(move || {
+                            store::service_action_label()
+                                .unwrap_or_else(|| "正在处理服务请求…".to_owned())
+                        })
                         .text_xs()
-                        .text_color(move || text_color_role(TextRole::Secondary)),
-                )
-                .child(when(store::service_action_busy, || {
+                        .text_color(move || text_color_role(TextRole::Primary)),
+                    )
+            }))
+            .child(when(
+                move || store::service_action_error().is_some(),
+                || {
                     view()
                         .px_3()
                         .py_2()
@@ -249,75 +275,41 @@ fn onboarding_card_shell(
                         .gap_2()
                         .rounded(move || radius_tier(RadiusTier::Md))
                         .border_1()
-                        .border_color(move || border_color(BorderRole::Subtle))
-                        .bg(move || ValueTone::Info.surface_color())
+                        .border_color(move || ValueTone::Bad.color().opacity(0.45))
+                        .bg(move || ValueTone::Bad.surface_color())
+                        .child(icons::svg_icon(icons::ALERT_CIRCLE, 13.0, move || {
+                            ValueTone::Bad.foreground_color()
+                        }))
                         .child(
-                            view()
-                                .size(px(14.0))
-                                .items_center()
-                                .justify_center()
-                                .style_when(move || !is_reduced_motion(), |s| s.animate_spin())
-                                .child(icons::svg_icon(icons::ROTATE_CW, 13.0, move || {
-                                    ValueTone::Info.foreground_color()
-                                })),
-                        )
-                        .child(
-                            text(move || {
-                                store::service_action_label()
-                                    .unwrap_or_else(|| "正在处理服务请求…".to_owned())
-                            })
-                            .text_xs()
-                            .text_color(move || text_color_role(TextRole::Primary)),
-                        )
-                }))
-                .child(when(
-                    move || store::service_action_error().is_some(),
-                    || {
-                        view()
-                            .px_3()
-                            .py_2()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .rounded(move || radius_tier(RadiusTier::Md))
-                            .border_1()
-                            .border_color(move || ValueTone::Bad.color().opacity(0.45))
-                            .bg(move || ValueTone::Bad.surface_color())
-                            .child(icons::svg_icon(icons::ALERT_CIRCLE, 13.0, move || {
-                                ValueTone::Bad.foreground_color()
-                            }))
-                            .child(
-                                text(move || {
-                                    store::service_action_error().unwrap_or_default()
-                                })
+                            text(move || store::service_action_error().unwrap_or_default())
                                 .flex_1()
                                 .min_w(px(0.0))
                                 .text_xs()
                                 .text_color(move || ValueTone::Bad.foreground_color()),
+                        )
+                },
+            ))
+            .child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(primary_cta)
+                    .child(when(
+                        move || show_secondary_refresh,
+                        || {
+                            action_busy(
+                                ButtonKind::Secondary,
+                                "重新检测",
+                                store::service_action_busy,
+                                store::reconnect_or_refresh,
                             )
-                    },
-                ))
-                .child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .child(primary_cta)
-                        .child(when(
-                            move || show_secondary_refresh,
-                            || {
-                                action_busy(
-                                    ButtonKind::Secondary,
-                                    "重新检测",
-                                    store::service_action_busy,
-                                    store::reconnect_or_refresh,
-                                )
-                            },
-                        ))
-                        .child(action(ButtonKind::Ghost, "打开服务设置…", || {
-                            store::set_settings_open(true)
-                        })),
-                ),
-        )
+                        },
+                    ))
+                    .child(action(ButtonKind::Ghost, "打开服务设置…", || {
+                        store::set_settings_open(true)
+                    })),
+            ),
+    )
 }

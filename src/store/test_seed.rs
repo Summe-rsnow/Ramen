@@ -6,11 +6,11 @@ use super::daemon::set_daemon_status;
 use super::state::{
     DaemonConnState, DaemonStatusState, DaemonUiState, ElapsedMs, MetadataPending, QueryError,
     ResultsState, SearchRow, SeededDatasetState, SelectedIndex, SuppressDaemonProbeState,
-    TestSeededState, TotalMatches, TotalSize, TruncatedState, VolumesIncomplete,
-    category_sig, daemon_conn_sig, daemon_status_sig, elapsed_ms_sig, match_case_sig,
-    metadata_pending_sig, query_error_sig, query_sig, results_sig, scope_sig, search_gen_sig,
-    seeded_dataset_sig, selected_index_sig, sort_sig, suppress_daemon_probe_sig, test_seeded_sig,
-    total_matches_sig, total_size_sig, truncated_sig, volumes_incomplete_sig,
+    TestSeededState, TotalMatches, TotalSize, TruncatedState, VolumesIncomplete, category_sig,
+    daemon_conn_sig, daemon_status_sig, elapsed_ms_sig, match_case_sig, metadata_pending_sig,
+    query_error_sig, query_sig, results_sig, scope_sig, search_gen_sig, seeded_dataset_sig,
+    selected_index_sig, sort_sig, suppress_daemon_probe_sig, test_seeded_sig, total_matches_sig,
+    total_size_sig, truncated_sig, volumes_incomplete_sig,
 };
 use crate::goz::{
     DaemonServiceState, DaemonStatus, FileCategory, FileIconKind, ResultItem, SortDir, SortKey,

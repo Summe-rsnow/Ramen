@@ -43,9 +43,8 @@ fn run_windows_watch_session(shared: &EngineShared) {
     use super::engine::{EngineEvent, emit_connection_error};
     use super::pipe::GozClient;
 
-    let should_stop = || {
-        shared.shutdown.load(Ordering::Acquire) || !shared.watch_enabled.load(Ordering::Acquire)
-    };
+    let should_stop =
+        || shared.shutdown.load(Ordering::Acquire) || !shared.watch_enabled.load(Ordering::Acquire);
     if should_stop() {
         return;
     }

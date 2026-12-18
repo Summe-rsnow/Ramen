@@ -5,13 +5,12 @@ use nsh_core::prelude::*;
 use super::actions;
 use super::prefs::persist_prefs;
 use super::state::{
-    MatchCase, QueryError, QueryText, ResultsState, ScopeFilter, SearchRow, SelectedCategory,
-    SelectedIndex, SortState, SyntaxHelpOpen, TotalMatches, TotalSize, TruncatedState,
-    VolumesIncomplete, ElapsedMs, MetadataPending, category_sig, current_generation,
-    elapsed_ms_sig, is_test_seeded, match_case_sig, metadata_pending_sig, query_error_sig,
-    query_sig, results_sig, scope_sig, selected_index_sig, sort_sig, syntax_help_open_sig,
-    take_generation_elapsed_ms, total_matches_sig, total_size_sig, truncated_sig,
-    volumes_incomplete_sig,
+    ElapsedMs, MatchCase, MetadataPending, QueryError, QueryText, ResultsState, ScopeFilter,
+    SearchRow, SelectedCategory, SelectedIndex, SortState, SyntaxHelpOpen, TotalMatches, TotalSize,
+    TruncatedState, VolumesIncomplete, category_sig, current_generation, elapsed_ms_sig,
+    is_test_seeded, match_case_sig, metadata_pending_sig, query_error_sig, query_sig, results_sig,
+    scope_sig, selected_index_sig, sort_sig, syntax_help_open_sig, take_generation_elapsed_ms,
+    total_matches_sig, total_size_sig, truncated_sig, volumes_incomplete_sig,
 };
 use super::test_seed::refresh_seeded_results;
 use crate::goz::{FileCategory, QueryOutcome, SortDir, SortKey, SortSpec, compose_query};
@@ -25,13 +24,18 @@ pub(super) fn apply_search_outcome(generation: u64, outcome: QueryOutcome) {
         results_sig().with_untracked(|r| r.0.get(idx).map(|row| row.item.path.clone()))
     });
 
-    let rows: Vec<SearchRow> = outcome.items.into_iter().map(SearchRow::from_item).collect();
+    let rows: Vec<SearchRow> = outcome
+        .items
+        .into_iter()
+        .map(SearchRow::from_item)
+        .collect();
     let total_size = outcome.total_size.or_else(|| {
         let has_any = rows.iter().any(|r| r.item.size.is_some());
         has_any.then(|| rows.iter().filter_map(|r| r.item.size).sum())
     });
 
-    let next_selected = prev_selected_path.and_then(|path| rows.iter().position(|r| r.item.path == path));
+    let next_selected =
+        prev_selected_path.and_then(|path| rows.iter().position(|r| r.item.path == path));
 
     batch(|| {
         results_sig().set(ResultsState(rows));

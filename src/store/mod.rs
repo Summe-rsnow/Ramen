@@ -16,18 +16,19 @@ mod tests;
 
 pub use actions::{
     check_for_updates, copy_path, install_or_upgrade_service_action, open_entry,
-    reconnect_or_refresh, reveal_entry, shutdown_engine, start_engine_poller,
-    start_service_action, submit_search_immediate, uninstall_service_action,
+    reconnect_or_refresh, reveal_entry, shutdown_engine, start_engine_poller, start_service_action,
+    submit_search_immediate, trash_entry, uninstall_service_action,
 };
 pub use daemon::{
-    auto_refresh, daemon_state, daemon_state_untracked, daemon_status, is_connected,
-    service_action_busy, service_action_error, service_action_label, set_auto_refresh,
-    total_indexed_entries,
+    auto_refresh, daemon_state, daemon_state_untracked, daemon_status, indexing_progress_summary,
+    is_connected, service_action_busy, service_action_error, service_action_label,
+    set_auto_refresh, total_indexed_entries,
 };
 pub use keymap::{
-    build_ramen_keymap_registry, desktop_keymap, desktop_keymap_label, is_keymap_recording,
-    rebind_desktop_shortcut, replace_desktop_shortcut_conflicts, reset_all_desktop_shortcuts,
-    reset_desktop_shortcut, set_keymap_recording, unbind_desktop_shortcut, ACTION_SYNTAX_HELP,
+    ACTION_SYNTAX_HELP, build_ramen_keymap_registry, desktop_keymap, desktop_keymap_label,
+    is_keymap_recording, persist_desktop_keymap, rebind_desktop_shortcut,
+    replace_desktop_shortcut_conflicts, reset_all_desktop_shortcuts, reset_desktop_shortcut,
+    set_keymap_recording, unbind_desktop_shortcut,
 };
 pub use prefs::{
     about_open, available_update_version, close_behavior, close_behavior_untracked,

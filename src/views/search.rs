@@ -2,18 +2,18 @@
 //! column headers, zero-jank `list`, onboarding fallback, and 28px status bar.
 
 use bento::motion::{
-    is_reduced_motion, trigger_layout_animation, MotionToken, NAVIGATION_MS, NAVIGATION_SHIFT_PT,
+    MotionToken, NAVIGATION_MS, NAVIGATION_SHIFT_PT, is_reduced_motion, trigger_layout_animation,
 };
+use bento::shell::horizontal_fading_scroll;
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
 use crate::goz::{FileCategory, PINNED_GOZ_VERSION};
 use crate::store::{self, DaemonUiState};
 use crate::ui::{
-    border_color, clickable_hotkey_badge, empty_state, filter_chip, format_bytes, format_count,
-    icons, inline_notice_banner, result_row, results_table_header, scope_pill,
-    search_toolbar_input, surface_color, text_color_role, BorderRole, SurfaceRole, TextRole,
-    ValueTone,
+    BorderRole, SurfaceRole, TextRole, ValueTone, border_color, clickable_hotkey_badge,
+    empty_state, filter_chip, format_bytes, format_count, icons, inline_notice_banner, result_row,
+    results_table_header, scope_pill, search_toolbar_input, surface_color, text_color_role,
 };
 use crate::views::onboarding;
 
@@ -144,11 +144,9 @@ fn search_header(
                 .justify_between()
                 .gap_2()
                 .child(
-                    scroll()
+                    horizontal_fading_scroll(20.0)
                         .flex_1()
                         .min_w(px(0.0))
-                        .horizontal()
-                        .scrollbar(false)
                         .child(
                             view()
                                 .test_id("category-filters")
@@ -256,7 +254,7 @@ fn status_bar() -> impl IntoElement {
     let daemon_summary = move || match store::daemon_state() {
         DaemonUiState::Connecting => format!("goz v{PINNED_GOZ_VERSION} · 连接中"),
         DaemonUiState::Connected { ready, .. } => {
-            let status_part = if let Some(status) = store::daemon_status() {
+            if let Some(status) = store::daemon_status() {
                 let mounts: Vec<String> = status
                     .volumes
                     .iter()
@@ -264,7 +262,10 @@ fn status_bar() -> impl IntoElement {
                     .collect();
                 let total_entries = store::total_indexed_entries();
                 if mounts.is_empty() {
-                    format!("goz v{PINNED_GOZ_VERSION} · {} 项索引", format_count(total_entries))
+                    format!(
+                        "goz v{PINNED_GOZ_VERSION} · {} 项索引",
+                        format_count(total_entries)
+                    )
                 } else {
                     format!(
                         "goz v{PINNED_GOZ_VERSION} · {} · {} 项索引",
@@ -276,8 +277,7 @@ fn status_bar() -> impl IntoElement {
                 format!("goz v{PINNED_GOZ_VERSION} · 已连接")
             } else {
                 format!("goz v{PINNED_GOZ_VERSION} · 初始化索引中")
-            };
-            status_part
+            }
         }
         DaemonUiState::Offline(svc) => format!("goz v{PINNED_GOZ_VERSION} · {}", svc.label()),
         DaemonUiState::Untrusted => format!("goz v{PINNED_GOZ_VERSION} · 管道校验异常"),
@@ -344,10 +344,14 @@ fn status_bar() -> impl IntoElement {
                                 ValueTone::Warn.foreground_color()
                             }))
                             .child(
-                                text("索引构建中（结果可能不完整）")
-                                    .number_of_lines(1)
-                                    .text_xs()
-                                    .text_color(move || ValueTone::Warn.foreground_color()),
+                                text(move || {
+                                    store::indexing_progress_summary().unwrap_or_else(|| {
+                                        "索引构建中（结果可能不完整）".to_owned()
+                                    })
+                                })
+                                .number_of_lines(1)
+                                .text_xs()
+                                .text_color(move || ValueTone::Warn.foreground_color()),
                             )
                     },
                 ))
@@ -391,9 +395,7 @@ fn status_bar() -> impl IntoElement {
                             move || store::total_size().is_some(),
                             || {
                                 text(move || {
-                                    store::total_size()
-                                        .map(format_bytes)
-                                        .unwrap_or_default()
+                                    store::total_size().map(format_bytes).unwrap_or_default()
                                 })
                                 .text_xs()
                                 .tabular_nums()

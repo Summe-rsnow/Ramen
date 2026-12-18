@@ -6,18 +6,18 @@
 //! - `confirm_uninstall_overlay`: Destructive UAC confirmation before removing `goz` Windows service
 //! - `about_dialog_overlay`: Shared `bento::updater::about_dialog`
 
-use bento::keymap::{KeymapRebindError, KeymapScope};
+use bento::keymap::KeymapScope;
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
-use crate::goz::{DaemonServiceState, VolumePhase, PINNED_GOZ_VERSION};
+use crate::goz::{DaemonServiceState, PINNED_GOZ_VERSION, VolumePhase};
 use crate::store::{self, DaemonUiState};
 use crate::ui::{
-    action, action_busy, action_disabled, action_sm, border_color, card, close_behavior_selector,
-    confirm_dialog, divider, format_bytes, format_count, hint_tooltip, hotkey_badge, hotkey_editor,
-    icons, meta_row, modal_dialog, mono_font, radius_tier, section_title_with_icon, setting_row,
-    status_badge, surface_color, text_color_role, text_field_reactive, toggle_switch, BorderRole,
-    ButtonKind, RadiusTier, SurfaceRole, TextRole, ValueTone,
+    BorderRole, ButtonKind, RadiusTier, SurfaceRole, TextRole, ValueTone, action, action_busy,
+    action_disabled, action_sm, border_color, card, close_behavior_selector, confirm_dialog,
+    divider, format_bytes, format_count, hint_tooltip, hotkey_editor, icons, meta_row,
+    modal_dialog, radius_tier, section_title_with_icon, setting_row, shortcut_recorder_button,
+    status_badge, surface_color, text_color_role, toggle_switch,
 };
 
 /// Shared Bento About & GitHub Releases update checker dialog.
@@ -98,89 +98,20 @@ fn settings_hotkey_section() -> impl IntoElement {
 }
 
 fn settings_keymap_section() -> impl IntoElement {
-    let editing_action: Signal<Option<String>> = signal(None);
-    let draft: Signal<String> = signal(String::new());
-    let error_msg: Signal<Option<String>> = signal(None);
-    let conflict_shortcut: Signal<Option<String>> = signal(None);
-    let rebind_input_ref = element_ref();
-
-    effect(move || {
-        if !store::is_keymap_recording() && editing_action.get_untracked().is_some() {
-            editing_action.set(None);
-            error_msg.set(None);
-            conflict_shortcut.set(None);
-        }
-    });
-
-    let actions_meta: Vec<(String, String, &'static str)> = store::desktop_keymap().read(|reg| {
+    let keymap = store::desktop_keymap();
+    let actions_meta: Vec<(String, String, &'static str)> = keymap.read(|reg| {
         reg.actions()
             .iter()
             .map(|a| {
                 let scope_label = match &a.scope {
                     KeymapScope::Global => "全局",
-                    KeymapScope::Page(_) => "搜索页",
+                    KeymapScope::Page(_) => "主搜索区",
                     KeymapScope::Modal => "弹窗",
                 };
                 (a.id.clone(), a.title_zh.clone(), scope_label)
             })
             .collect()
     });
-
-    let apply_rebind = move || {
-        let Some(action_id) = editing_action.get_untracked() else {
-            return;
-        };
-        let raw = draft.get_untracked();
-        match store::rebind_desktop_shortcut(&action_id, &raw) {
-            Ok(()) => {
-                editing_action.set(None);
-                error_msg.set(None);
-                conflict_shortcut.set(None);
-                store::set_keymap_recording(false);
-            }
-            Err(KeymapRebindError::Conflict {
-                existing_title_zh,
-                normalized_shortcut,
-                ..
-            }) => {
-                conflict_shortcut.set(Some(normalized_shortcut.clone()));
-                error_msg.set(Some(format!(
-                    "快捷键 {normalized_shortcut} 与「{existing_title_zh}」冲突，请更换或点击「替换冲突」"
-                )));
-            }
-            Err(KeymapRebindError::Validation(err)) => {
-                conflict_shortcut.set(None);
-                error_msg.set(Some(format!("无效或系统保留快捷键：{err}")));
-            }
-            Err(err) => {
-                conflict_shortcut.set(None);
-                error_msg.set(Some(err.to_string()));
-            }
-        }
-    };
-
-    let replace_conflict = move || {
-        let Some(action_id) = editing_action.get_untracked() else {
-            return;
-        };
-        let Some(norm) = conflict_shortcut.get_untracked() else {
-            return;
-        };
-        if store::replace_desktop_shortcut_conflicts(&action_id, &norm).is_ok() {
-            editing_action.set(None);
-            error_msg.set(None);
-            conflict_shortcut.set(None);
-            store::set_keymap_recording(false);
-            store::notices().notify_info("已替换冲突的应用内快捷键");
-        }
-    };
-
-    let cancel_edit = move || {
-        editing_action.set(None);
-        error_msg.set(None);
-        conflict_shortcut.set(None);
-        store::set_keymap_recording(false);
-    };
 
     card()
         .p_4()
@@ -191,28 +122,30 @@ fn settings_keymap_section() -> impl IntoElement {
                 .items_center()
                 .justify_between()
                 .gap_2()
-                .child(section_title_with_icon(icons::KEY, "应用内快捷键 (Keymap)"))
-                .child(action_sm(ButtonKind::Ghost, "恢复全部默认", move || {
-                    cancel_edit();
-                    store::reset_all_desktop_shortcuts();
-                })),
+                .child(section_title_with_icon(
+                    icons::KEYBOARD,
+                    "应用内快捷键 (Keymap)",
+                ))
+                .child(action_sm(
+                    ButtonKind::Ghost,
+                    "恢复全部默认",
+                    move || {
+                        store::set_keymap_recording(false);
+                        store::reset_all_desktop_shortcuts();
+                    },
+                )),
         )
         .child(
-            view()
-                .gap_1p5()
-                .children(actions_meta.into_iter().map(move |(action_id, title, scope_label)| {
-                    let id_badge = action_id.clone();
-                    let id_start = action_id.clone();
-                    let id_reset = action_id.clone();
-                    let id_is_editing = action_id.clone();
-                    let id_is_editing_err = action_id.clone();
-                    let title_for_a11y = title.clone();
-                    let input_ref_focus = rebind_input_ref;
-
+            view().gap_1p5().children(actions_meta.into_iter().map(
+                move |(action_id, title, scope_label)| {
                     view()
                         .test_id(&format!("keymap-row-{action_id}"))
                         .px_3()
                         .py_2()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
                         .gap_2()
                         .rounded(move || radius_tier(RadiusTier::Md))
                         .border_1()
@@ -220,151 +153,30 @@ fn settings_keymap_section() -> impl IntoElement {
                         .bg(move || surface_color(SurfaceRole::Base))
                         .child(
                             view()
+                                .flex_1()
+                                .min_w(px(0.0))
                                 .flex_row()
                                 .items_center()
-                                .justify_between()
                                 .gap_2()
                                 .child(
-                                    view()
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(
-                                            text(title)
-                                                .text_xs()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(move || text_color_role(TextRole::Primary)),
-                                        )
-                                        .child(
-                                            text(scope_label)
-                                                .text_xs()
-                                                .text_color(move || {
-                                                    text_color_role(TextRole::Secondary)
-                                                }),
-                                        ),
+                                    text(title)
+                                        .text_xs()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(move || text_color_role(TextRole::Primary)),
                                 )
                                 .child(
-                                    view()
-                                        .flex_shrink_0()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .child(hotkey_badge(move || {
-                                            store::desktop_keymap_label(&id_badge)
-                                                .unwrap_or_else(|| "未绑定".to_owned())
-                                        }))
-                                        .child(action_sm(ButtonKind::Secondary, "改绑", move || {
-                                            let current_raw = store::desktop_keymap().read(|reg| {
-                                                reg.effective_shortcut(&id_start)
-                                                    .unwrap_or_default()
-                                                    .to_owned()
-                                            });
-                                            editing_action.set(Some(id_start.clone()));
-                                            draft.set(current_raw);
-                                            error_msg.set(None);
-                                            conflict_shortcut.set(None);
-                                            store::set_keymap_recording(true);
-                                            input_ref_focus.focus();
-                                        }))
-                                        .child(action_sm(ButtonKind::Ghost, "重置", move || {
-                                            if editing_action.get_untracked().as_deref()
-                                                == Some(id_reset.as_str())
-                                            {
-                                                cancel_edit();
-                                            }
-                                            let _ = store::reset_desktop_shortcut(&id_reset);
-                                        })),
+                                    text(scope_label)
+                                        .text_xs()
+                                        .text_color(move || text_color_role(TextRole::Secondary)),
                                 ),
                         )
-                        .child(when(
-                            move || editing_action.get().as_deref() == Some(id_is_editing.as_str()),
-                            move || {
-                                let title_label = title_for_a11y.clone();
-                                let apply_submit = apply_rebind;
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(
-                                        text_field_reactive(
-                                            move || draft.get(),
-                                            "输入组合键 (如 ctrl+shift+r)".to_owned(),
-                                            format!("输入 {title_label} 快捷键"),
-                                            move |val| {
-                                                draft.set(val.to_owned());
-                                                error_msg.set(None);
-                                                conflict_shortcut.set(None);
-                                            },
-                                        )
-                                        .element_ref(&rebind_input_ref)
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .font_family(mono_font)
-                                        .on_key_down(move |ev: &KeyEvent| {
-                                            if ev.key == "Escape" {
-                                                cancel_edit();
-                                            }
-                                        })
-                                        .on_submit(move |_: &str| apply_submit()),
-                                    )
-                                    .child(action_sm(ButtonKind::Primary, "应用", apply_rebind))
-                                    .child(action_sm(ButtonKind::Ghost, "取消", cancel_edit))
-                            },
+                        .child(shortcut_recorder_button(
+                            keymap,
+                            action_id,
+                            store::persist_desktop_keymap,
                         ))
-                        .child(when(
-                            move || {
-                                editing_action.get().as_deref() == Some(id_is_editing_err.as_str())
-                                    && error_msg.get().is_some()
-                            },
-                            move || {
-                                view()
-                                    .px_2p5()
-                                    .py_1p5()
-                                    .flex_row()
-                                    .items_center()
-                                    .justify_between()
-                                    .gap_2()
-                                    .rounded(move || radius_tier(RadiusTier::Sm))
-                                    .border_1()
-                                    .border_color(move || ValueTone::Warn.color().opacity(0.45))
-                                    .bg(move || ValueTone::Warn.surface_color())
-                                    .child(
-                                        view()
-                                            .flex_1()
-                                            .min_w(px(0.0))
-                                            .flex_row()
-                                            .items_center()
-                                            .gap_1p5()
-                                            .child(icons::svg_icon(
-                                                icons::ALERT_TRIANGLE,
-                                                13.0,
-                                                move || ValueTone::Warn.foreground_color(),
-                                            ))
-                                            .child(
-                                                text(move || error_msg.get().unwrap_or_default())
-                                                    .flex_1()
-                                                    .min_w(px(0.0))
-                                                    .text_xs()
-                                                    .text_color(move || {
-                                                        ValueTone::Warn.foreground_color()
-                                                    }),
-                                            ),
-                                    )
-                                    .child(when(
-                                        move || conflict_shortcut.get().is_some(),
-                                        move || {
-                                            action_sm(
-                                                ButtonKind::Secondary,
-                                                "替换冲突",
-                                                replace_conflict,
-                                            )
-                                        },
-                                    ))
-                            },
-                        ))
-                })),
+                },
+            )),
         )
 }
 
@@ -498,16 +310,12 @@ fn settings_service_section() -> impl IntoElement {
                 )),
         )
         .child(when(
-            move || {
-                store::daemon_status()
-                    .is_some_and(|st| !st.volumes.is_empty())
-            },
+            move || store::daemon_status().is_some_and(|st| !st.volumes.is_empty()),
             volume_list_view,
         ))
         .child(when(store::service_action_busy, || {
             text(move || {
-                store::service_action_label()
-                    .unwrap_or_else(|| "正在执行服务管理命令…".to_owned())
+                store::service_action_label().unwrap_or_else(|| "正在执行服务管理命令…".to_owned())
             })
             .text_xs()
             .text_color(move || theme().primary)
@@ -601,98 +409,92 @@ fn volume_list_view() -> impl IntoElement {
             .unwrap_or_default()
     });
 
-    view().gap_1p5().child(
-        dynamic(move || {
-            let list = volumes.get();
-            untracked(|| {
-                view().gap_1p5().children(list.into_iter().map(|vol| {
-                    let mounts = if vol.mounts.is_empty() {
-                        vol.guid.clone()
-                    } else {
-                        vol.mounts.join(", ")
-                    };
-                    let phase_tone = match &vol.phase {
-                        VolumePhase::Live | VolumePhase::Snapshot => ValueTone::Ok,
-                        VolumePhase::Bootstrapping | VolumePhase::Rescanning => ValueTone::Warn,
-                        VolumePhase::Offline | VolumePhase::Failed { .. } => ValueTone::Bad,
-                    };
-                    let phase_label = match &vol.phase {
-                        VolumePhase::Live => "Live".to_owned(),
-                        VolumePhase::Snapshot => "Snapshot".to_owned(),
-                        VolumePhase::Bootstrapping => "Bootstrapping".to_owned(),
-                        VolumePhase::Rescanning => "Rescanning".to_owned(),
-                        VolumePhase::Offline => "Offline".to_owned(),
-                        VolumePhase::Failed { .. } => "Failed".to_owned(),
-                    };
-                    let mem_bytes = vol.memory.as_ref().map(|m| {
-                        m.entries.used
-                            + m.arena_raw.used
-                            + m.arena_folded.used
-                            + m.frn_map.used
-                            + m.name_tables.used
-                            + m.dir_children.used
-                    });
-                    let detail = match mem_bytes {
-                        Some(bytes) if bytes > 0 => format!(
-                            "{} 项 · {}",
-                            format_count(vol.entries),
-                            format_bytes(bytes)
-                        ),
-                        _ => format!("{} 项", format_count(vol.entries)),
-                    };
+    view().gap_1p5().child(dynamic(move || {
+        let list = volumes.get();
+        untracked(|| {
+            view().gap_1p5().children(list.into_iter().map(|vol| {
+                let mounts = if vol.mounts.is_empty() {
+                    vol.guid.clone()
+                } else {
+                    vol.mounts.join(", ")
+                };
+                let phase_tone = match &vol.phase {
+                    VolumePhase::Live | VolumePhase::Snapshot => ValueTone::Ok,
+                    VolumePhase::Bootstrapping | VolumePhase::Rescanning => ValueTone::Warn,
+                    VolumePhase::Offline | VolumePhase::Failed { .. } => ValueTone::Bad,
+                };
+                let phase_label = match &vol.phase {
+                    VolumePhase::Live => "Live".to_owned(),
+                    VolumePhase::Snapshot => "Snapshot".to_owned(),
+                    VolumePhase::Bootstrapping => "Bootstrapping".to_owned(),
+                    VolumePhase::Rescanning => "Rescanning".to_owned(),
+                    VolumePhase::Offline => "Offline".to_owned(),
+                    VolumePhase::Failed { .. } => "Failed".to_owned(),
+                };
+                let mem_bytes = vol.memory.as_ref().map(|m| {
+                    m.entries.used
+                        + m.arena_raw.used
+                        + m.arena_folded.used
+                        + m.frn_map.used
+                        + m.name_tables.used
+                        + m.dir_children.used
+                });
+                let detail = match mem_bytes {
+                    Some(bytes) if bytes > 0 => {
+                        format!("{} 项 · {}", format_count(vol.entries), format_bytes(bytes))
+                    }
+                    _ => format!("{} 项", format_count(vol.entries)),
+                };
 
-                    let full_path = mounts.clone();
-                    view()
-                        .px_3()
-                        .py_2()
-                        .rounded(move || radius_tier(RadiusTier::Md))
-                        .border_1()
-                        .border_color(move || border_color(BorderRole::Subtle))
-                        .bg(move || surface_color(SurfaceRole::Base))
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .child(
-                            view()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    view()
-                                        .min_w(px(0.0))
-                                        .flex_shrink(1.0)
-                                        .max_w(px(200.0))
-                                        .overflow_hidden()
-                                        .tooltip(hint_tooltip(full_path))
-                                        .child(
-                                            text(mounts)
-                                                .min_w(px(0.0))
-                                                .flex_shrink(1.0)
-                                                .truncate()
-                                                .text_xs()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(move || {
-                                                    text_color_role(TextRole::Primary)
-                                                }),
-                                        ),
-                                )
-                                .child(status_badge(phase_label, phase_tone)),
-                        )
-                        .child(
-                            text(detail)
-                                .flex_shrink_0()
-                                .number_of_lines(1)
-                                .text_xs()
-                                .tabular_nums()
-                                .text_color(move || text_color_role(TextRole::Secondary)),
-                        )
-                }))
-            })
-        }),
-    )
+                let full_path = mounts.clone();
+                view()
+                    .px_3()
+                    .py_2()
+                    .rounded(move || radius_tier(RadiusTier::Md))
+                    .border_1()
+                    .border_color(move || border_color(BorderRole::Subtle))
+                    .bg(move || surface_color(SurfaceRole::Base))
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                view()
+                                    .min_w(px(0.0))
+                                    .flex_shrink(1.0)
+                                    .max_w(px(200.0))
+                                    .overflow_hidden()
+                                    .tooltip(hint_tooltip(full_path))
+                                    .child(
+                                        text(mounts)
+                                            .min_w(px(0.0))
+                                            .flex_shrink(1.0)
+                                            .truncate()
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(move || text_color_role(TextRole::Primary)),
+                                    ),
+                            )
+                            .child(status_badge(phase_label, phase_tone)),
+                    )
+                    .child(
+                        text(detail)
+                            .flex_shrink_0()
+                            .number_of_lines(1)
+                            .text_xs()
+                            .tabular_nums()
+                            .text_color(move || text_color_role(TextRole::Secondary)),
+                    )
+            }))
+        })
+    }))
 }
 
 /// Destructive confirmation dialog before uninstalling the `goz` Windows service.
@@ -724,9 +526,18 @@ pub fn syntax_help_overlay(search_input_ref: ElementRef) -> impl IntoElement {
             ("*.rs", "通配符匹配文件扩展名（如所有 Rust 源码）"),
             ("folder:", "仅搜索文件夹目录（等同点击「文件夹」筛选芯片）"),
             ("ext:pdf;docx", "同时匹配多个指定扩展名，分号分隔"),
-            ("size:>10mb", "按文件体积筛选（支持 kb / mb / gb 与 > < = 范围）"),
-            ("dm:today", "按修改日期筛选（today / yesterday / thisweek / 2026）"),
-            ("regex:", "启用正则表达式匹配（如 regex:^cargo\\.(toml|lock)$）"),
+            (
+                "size:>10mb",
+                "按文件体积筛选（支持 kb / mb / gb 与 > < = 范围）",
+            ),
+            (
+                "dm:today",
+                "按修改日期筛选（today / yesterday / thisweek / 2026）",
+            ),
+            (
+                "regex:",
+                "启用正则表达式匹配（如 regex:^cargo\\.(toml|lock)$）",
+            ),
             ("!exclude", "在关键词前加 ! 排除匹配项（如 report !draft）"),
             (r"C:\path\", "在搜索框中输入路径前缀限定或过滤目录"),
         ];

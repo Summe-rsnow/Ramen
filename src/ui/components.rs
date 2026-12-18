@@ -2,19 +2,19 @@
 //! using 100% semantic Bento 2.0 roles, Motion 2.0 presets, and zero per-row signals.
 
 use bento::motion::{
-    effective_duration_for, effective_scale, trigger_layout_animation, MotionToken,
-    PRESS_ICON_SCALE, PRESS_SCALE,
+    MotionToken, PRESS_ICON_SCALE, PRESS_SCALE, effective_duration_for, effective_scale,
+    trigger_layout_animation,
 };
 use nsh_base::{button as base_button, input, theme};
-use nsh_core::element::desktop::{popup_menu_at, MenuItem};
+use nsh_core::element::desktop::{MenuItem, popup_menu_at};
 use nsh_core::prelude::*;
 
 use super::icons::{self, svg_icon};
 use super::{
-    action_sm_disabled, border_color, control_color, focus_ring, hint_tooltip, hotkey_badge,
-    icon_action, mono_font, radius_tier, surface_color, table_header_bar, table_row_shell,
-    text_color_role, BorderRole, ButtonKind, ControlDensity, ControlRole, IconKind, RadiusTier,
-    SurfaceRole, TextRole, ValueTone,
+    BorderRole, ButtonKind, ControlDensity, ControlRole, IconKind, RadiusTier, SurfaceRole,
+    TextRole, ValueTone, action_sm_disabled, border_color, control_color, focus_ring, hint_tooltip,
+    hotkey_badge, icon_action, mono_font, radius_tier, surface_color, table_header_bar,
+    table_row_shell, text_color_role,
 };
 use crate::goz::{FileIconKind, SortDir, SortKey, SortSpec};
 use crate::store::{self, SearchRow};
@@ -110,14 +110,8 @@ pub fn search_toolbar_input(
 ) -> View {
     let on_clear = std::rc::Rc::new(on_clear);
 
-    let case_btn = toolbar_toggle_button(
-        match_case,
-        "区分大小写",
-        None,
-        "Aa",
-        true,
-        on_toggle_case,
-    );
+    let case_btn =
+        toolbar_toggle_button(match_case, "区分大小写", None, "Aa", true, on_toggle_case);
     let help_btn = toolbar_toggle_button(
         syntax_open,
         "搜索语法",
@@ -177,12 +171,15 @@ pub fn search_toolbar_input(
                 .flex_shrink_0()
                 .items_center()
                 .justify_center()
-                .child(when(move || !value().is_empty(), move || {
-                    let on_clear = std::rc::Rc::clone(&on_clear);
-                    icon_action(IconKind::Subtle, icons::CLOSE, "清空搜索", move || {
-                        on_clear()
-                    })
-                })),
+                .child(when(
+                    move || !value().is_empty(),
+                    move || {
+                        let on_clear = std::rc::Rc::clone(&on_clear);
+                        icon_action(IconKind::Subtle, icons::CLOSE, "清空搜索", move || {
+                            on_clear()
+                        })
+                    },
+                )),
         )
         .child(
             view()
@@ -358,19 +355,15 @@ fn sort_header_cell(
         .transition_colors()
         .duration(move || effective_duration_for(MotionToken::Hover))
         .focus_visible(focus_ring)
-        .child(
-            text(label)
-                .text_xs()
-                .style_with(move |s| {
-                    if is_active() {
-                        s.font_weight(FontWeight::SEMIBOLD)
-                            .text_color(move || text_color_role(TextRole::Primary))
-                    } else {
-                        s.font_weight(FontWeight::MEDIUM)
-                            .text_color(move || text_color_role(TextRole::Secondary))
-                    }
-                }),
-        )
+        .child(text(label).text_xs().style_with(move |s| {
+            if is_active() {
+                s.font_weight(FontWeight::SEMIBOLD)
+                    .text_color(move || text_color_role(TextRole::Primary))
+            } else {
+                s.font_weight(FontWeight::MEDIUM)
+                    .text_color(move || text_color_role(TextRole::Secondary))
+            }
+        }))
         .child(when(is_active, move || {
             let icon = if current_sort().dir == SortDir::Asc {
                 icons::ARROW_UP
@@ -407,6 +400,15 @@ pub fn result_row(at: Position) -> impl IntoElement {
                 surface_color(SurfaceRole::Base)
             }
         })
+        .on_aux_click(move |e: &AuxClickEvent| {
+            if e.button == AuxClickButton::Middle {
+                let idx = untracked(|| at.index());
+                if let Some(r) = store::result_at_untracked(idx) {
+                    store::set_selected_index(Some(idx));
+                    store::reveal_entry(&r);
+                }
+            }
+        })
         .on_context_menu(move |e: &ContextMenuEvent| {
             let idx = untracked(|| at.index());
             let Some(r) = store::result_at_untracked(idx) else {
@@ -431,10 +433,10 @@ pub fn result_row(at: Position) -> impl IntoElement {
                 .on_press(move |e: &PressEvent| {
                     let idx = untracked(|| at.index());
                     store::set_selected_index(Some(idx));
-                    if e.clicks >= 2 {
-                        if let Some(r) = row.get_untracked() {
-                            store::open_entry(&r);
-                        }
+                    if e.clicks >= 2
+                        && let Some(r) = row.get_untracked()
+                    {
+                        store::open_entry(&r);
                     }
                 })
                 .flex_1()
@@ -463,8 +465,7 @@ pub fn result_row(at: Position) -> impl IntoElement {
                                 .child(
                                     svg(move || {
                                         let kind = row.with(|r| {
-                                            r.as_ref()
-                                                .map_or(FileIconKind::Other, |x| x.icon_kind)
+                                            r.as_ref().map_or(FileIconKind::Other, |x| x.icon_kind)
                                         });
                                         nsh_core::element::ImageSrc::svg_markup(
                                             icons::file_icon_markup(kind),
@@ -473,8 +474,7 @@ pub fn result_row(at: Position) -> impl IntoElement {
                                     .size(px(15.0))
                                     .text_color(move || {
                                         let kind = row.with(|r| {
-                                            r.as_ref()
-                                                .map_or(FileIconKind::Other, |x| x.icon_kind)
+                                            r.as_ref().map_or(FileIconKind::Other, |x| x.icon_kind)
                                         });
                                         icons::file_icon_color(kind, is_selected())
                                     }),
@@ -522,45 +522,53 @@ pub fn result_row(at: Position) -> impl IntoElement {
                 )
                 .child(
                     // Lane 3: Size (tabular numerals, right-aligned)
-                    view().w(px(SIZE_COL_WIDTH)).flex_shrink_0().items_end().child(
-                        text(move || {
-                            row.with(|r| {
-                                r.as_ref().map(|x| x.size_label.clone()).unwrap_or_default()
+                    view()
+                        .w(px(SIZE_COL_WIDTH))
+                        .flex_shrink_0()
+                        .items_end()
+                        .child(
+                            text(move || {
+                                row.with(|r| {
+                                    r.as_ref().map(|x| x.size_label.clone()).unwrap_or_default()
+                                })
                             })
-                        })
-                        .number_of_lines(1)
-                        .text_xs()
-                        .tabular_nums()
-                        .text_color(move || {
-                            if is_selected() {
-                                theme().accent_foreground
-                            } else {
-                                text_color_role(TextRole::Secondary)
-                            }
-                        }),
-                    ),
+                            .number_of_lines(1)
+                            .text_xs()
+                            .tabular_nums()
+                            .text_color(move || {
+                                if is_selected() {
+                                    theme().accent_foreground
+                                } else {
+                                    text_color_role(TextRole::Secondary)
+                                }
+                            }),
+                        ),
                 )
                 .child(
                     // Lane 4: Date Modified (tabular numerals, right-aligned)
-                    view().w(px(MTIME_COL_WIDTH)).flex_shrink_0().items_end().child(
-                        text(move || {
-                            row.with(|r| {
-                                r.as_ref()
-                                    .map(|x| x.mtime_label.clone())
-                                    .unwrap_or_default()
+                    view()
+                        .w(px(MTIME_COL_WIDTH))
+                        .flex_shrink_0()
+                        .items_end()
+                        .child(
+                            text(move || {
+                                row.with(|r| {
+                                    r.as_ref()
+                                        .map(|x| x.mtime_label.clone())
+                                        .unwrap_or_default()
+                                })
                             })
-                        })
-                        .number_of_lines(1)
-                        .text_xs()
-                        .tabular_nums()
-                        .text_color(move || {
-                            if is_selected() {
-                                theme().accent_foreground
-                            } else {
-                                text_color_role(TextRole::Secondary)
-                            }
-                        }),
-                    ),
+                            .number_of_lines(1)
+                            .text_xs()
+                            .tabular_nums()
+                            .text_color(move || {
+                                if is_selected() {
+                                    theme().accent_foreground
+                                } else {
+                                    text_color_role(TextRole::Secondary)
+                                }
+                            }),
+                        ),
                 ),
         )
         .child(
@@ -572,11 +580,16 @@ pub fn result_row(at: Position) -> impl IntoElement {
                 .items_center()
                 .justify_end()
                 .gap_1()
-                .child(icon_action(IconKind::Subtle, icons::EXTERNAL_LINK, "打开", move || {
-                    if let Some(r) = row.get_untracked() {
-                        store::open_entry(&r);
-                    }
-                }))
+                .child(icon_action(
+                    IconKind::Subtle,
+                    icons::EXTERNAL_LINK,
+                    "打开",
+                    move || {
+                        if let Some(r) = row.get_untracked() {
+                            store::open_entry(&r);
+                        }
+                    },
+                ))
                 .child(icon_action(
                     IconKind::Subtle,
                     icons::FOLDER_OPEN,
@@ -603,6 +616,7 @@ pub fn result_row(at: Position) -> impl IntoElement {
 fn show_row_context_menu(row: &SearchRow, at: Point<Points>) {
     let row_open = row.clone();
     let row_reveal = row.clone();
+    let row_trash = row.clone();
     let full_path = row.item.path.clone();
     let file_name = row.file_name.to_string();
     let parent_dir = if row.parent_dir.is_empty() {
@@ -618,24 +632,22 @@ fn show_row_context_menu(row: &SearchRow, at: Point<Points>) {
         row.item.path.clone()
     };
 
-    let _ = popup_menu_at(
+    drop(popup_menu_at(
         vec![
             MenuItem::new("打开").on_select(move || store::open_entry(&row_open)),
-            MenuItem::new("在资源管理器中显示")
-                .on_select(move || store::reveal_entry(&row_reveal)),
+            MenuItem::new("在资源管理器中显示").on_select(move || store::reveal_entry(&row_reveal)),
             MenuItem::separator(),
-            MenuItem::new("复制完整路径")
-                .on_select(move || store::copy_path(&full_path, "路径")),
-            MenuItem::new("复制文件名")
-                .on_select(move || store::copy_path(&file_name, "文件名")),
-            MenuItem::new("复制所在目录")
-                .on_select(move || store::copy_path(&parent_dir, "目录")),
+            MenuItem::new("复制完整路径").on_select(move || store::copy_path(&full_path, "路径")),
+            MenuItem::new("复制文件名").on_select(move || store::copy_path(&file_name, "文件名")),
+            MenuItem::new("复制所在目录").on_select(move || store::copy_path(&parent_dir, "目录")),
             MenuItem::separator(),
             MenuItem::new("仅在此目录搜索")
                 .on_select(move || store::set_scope(Some(scope_dir.clone()))),
+            MenuItem::separator(),
+            MenuItem::new("移至回收站").on_select(move || store::trash_entry(&row_trash)),
         ],
         at,
-    );
+    ));
 }
 
 /// Clickable global-hotkey pill shown in the bottom status bar (`C01` + `H`/`P`).
@@ -643,19 +655,21 @@ pub fn clickable_hotkey_badge(
     label: impl Fn() -> String + 'static,
     on_press: impl Fn() + 'static,
 ) -> impl IntoElement {
-    view().tooltip(hint_tooltip("点击设置全局召唤快捷键")).child(
-        base_button()
-            .on_press(on_press)
-            .accessibility_label("配置全局快捷键")
-            .rounded(move || radius_tier(RadiusTier::Full))
-            .hover(|s| s.opacity(0.85))
-            .active(|s| s.scale(move || effective_scale(PRESS_SCALE)))
-            .transition()
-            .ease_out()
-            .duration(move || effective_duration_for(MotionToken::Hover))
-            .focus_visible(focus_ring)
-            .child(hotkey_badge(label)),
-    )
+    view()
+        .tooltip(hint_tooltip("点击设置全局召唤快捷键"))
+        .child(
+            base_button()
+                .on_press(on_press)
+                .accessibility_label("配置全局快捷键")
+                .rounded(move || radius_tier(RadiusTier::Full))
+                .hover(|s| s.opacity(0.85))
+                .active(|s| s.scale(move || effective_scale(PRESS_SCALE)))
+                .transition()
+                .ease_out()
+                .duration(move || effective_duration_for(MotionToken::Hover))
+                .focus_visible(focus_ring)
+                .child(hotkey_badge(label)),
+        )
 }
 
 /// Inline semantic alert banner (warning or error) with optional trailing recovery action.
@@ -685,9 +699,7 @@ pub fn inline_notice_banner(
                 .flex_row()
                 .items_center()
                 .gap_2()
-                .child(svg_icon(icon_markup, 14.0, move || {
-                    tone.foreground_color()
-                }))
+                .child(svg_icon(icon_markup, 14.0, move || tone.foreground_color()))
                 .child(
                     text(message)
                         .flex_1()

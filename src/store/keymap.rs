@@ -1,8 +1,8 @@
 //! Desktop Keymap registry, persistence (`ramen.keymap.v1`), and recording state for Ramen.
 
 use bento::keymap::{
-    actions, DesktopKeymap, KeymapAction, KeymapRebindError, KeymapRegistry, KeymapScope,
-    PersistedKeymap,
+    DesktopKeymap, KeymapAction, KeymapRebindError, KeymapRegistry, KeymapScope, PersistedKeymap,
+    actions,
 };
 use nsh_core::prelude::*;
 use nsh_core::storage::Storage;
@@ -95,6 +95,11 @@ fn persist_keymap() {
         }
         Err(err) => log::warn!("Failed to serialize Ramen keymap: {err}"),
     }
+}
+
+/// Persists the current desktop keymap overrides to local storage.
+pub fn persist_desktop_keymap() {
+    persist_keymap();
 }
 
 /// Returns the active platform-formatted shortcut label for `action_id` (reactively tracked).
