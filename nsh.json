@@ -1,8 +1,8 @@
 {
   "name": "Ramen",
   "id": "com.xcmm.ramen",
-  "version": "1.6.0",
-  "build": 12,
+  "version": "1.7.0",
+  "build": 13,
   "singleInstance": true,
   "icon": "assets/icon.png",
   "appearance": "system",
@@ -18,5 +18,10 @@
       "style": "hidden",
       "height": 48
     }
+  },
+  "windows": {
+    "assets": [
+      "gozd-stage/gozd.exe"
+    ]
   }
 }

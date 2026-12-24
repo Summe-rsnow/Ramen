@@ -152,6 +152,7 @@ pub fn search_toolbar_input(
                 .on_selection_change(on_selection_change)
                 .submit_behavior(SubmitBehavior::Submit)
                 .auto_focus(true)
+                .auto_correct(false)
                 .select_text_on_focus(true)
                 .placeholder("搜索文件、文件夹或 goz 语法 (如 *.rs, ext:pdf, size:>10mb)…")
                 .placeholder_color(|| color(text_color_role(TextRole::Secondary)))

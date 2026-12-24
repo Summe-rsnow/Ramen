@@ -6,12 +6,12 @@
 
 **专为 Windows 打造的毫秒级原生全盘文件极速搜索工具**
 
-基于 **Rust + [NSH](https://github.com/longbridge/nsh) `0.10.0` + [Bento](https://github.com/Summe-rsnow/Bento) `v2.1.4`** 构建，集成 **[goz](https://github.com/mustafaahci/goz)** NTFS 索引服务，纯原生渲染。
+基于 **Rust + [NSH](https://github.com/longbridge/nsh) `0.11.0` + [Bento](https://github.com/Summe-rsnow/Bento) `v2.2.0`** 构建，集成 **[goz](https://github.com/mustafaahci/goz)** NTFS 索引服务，纯原生渲染。
 
 <p>
   <a href="https://github.com/Summe-rsnow/Ramen/releases"><img src="https://img.shields.io/github/v/release/Summe-rsnow/Ramen?style=flat-square&label=Release&color=f97316" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/Rust-2024-orange?style=flat-square&logo=rust" alt="Rust 2024" />
-  <img src="https://img.shields.io/badge/NSH-0.10.0-6366f1?style=flat-square" alt="NSH 0.10.0" />
+  <img src="https://img.shields.io/badge/NSH-0.11.0-6366f1?style=flat-square" alt="NSH 0.11.0" />
   <img src="https://img.shields.io/badge/Platform-Windows%2010%2B-0ea5e9?style=flat-square" alt="Platform Windows 10+" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-146c2e?style=flat-square" alt="License Apache-2.0" /></a>
 </p>

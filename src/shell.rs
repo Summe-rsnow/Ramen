@@ -17,7 +17,7 @@ use bento::shell::{
 };
 use nsh_base::theme;
 use nsh_core::element::desktop::{
-    MenuItem, WindowRef, current_window, on_reopen, quit, set_tray, tray,
+    MenuItem, Tray, WindowRef, current_window, on_reopen, quit, set_tray, tray,
 };
 use nsh_core::keymap::When;
 use nsh_core::prelude::*;
@@ -316,72 +316,79 @@ pub fn screen() -> impl IntoElement {
     )
 }
 
+fn build_ramen_tray(win_tray: WindowRef, search_input_ref: ElementRef) -> Tray {
+    let behavior = untracked(store::close_behavior);
+    let tooltip = if untracked(store::is_connected) {
+        format!(
+            "Ramen v{} — 已连接 goz v{PINNED_GOZ_VERSION}",
+            crate::APP_VERSION
+        )
+    } else {
+        format!("Ramen v{} — Windows 全盘文件极速搜索", crate::APP_VERSION)
+    };
+
+    let win_click = win_tray.clone();
+    let win_toggle = win_tray.clone();
+    let win_settings = win_tray.clone();
+    let win_about = win_tray.clone();
+    let win_open = win_tray;
+
+    tray()
+        .icon(icons::tray_icon_src())
+        .tooltip(tooltip)
+        .on_click(move |_| {
+            let was_visible_focused = untracked(|| win_click.state())
+                .is_some_and(|st| st.visible && st.focused && !st.minimized);
+            toggle_window_visibility(&win_click);
+            if !was_visible_focused {
+                search_input_ref.focus();
+            }
+        })
+        .on_menu_open(move || {
+            set_tray(build_ramen_tray(win_open.clone(), search_input_ref));
+        })
+        .menu([
+            MenuItem::new("显示/隐藏窗口").on_select(move || {
+                let visible_unminimized = untracked(|| win_toggle.state())
+                    .is_some_and(|st| st.visible && !st.minimized);
+                if visible_unminimized {
+                    save_window_placement(
+                        &win_toggle,
+                        DEFAULT_WINDOW_PLACEMENT_KEY,
+                        820.0,
+                        540.0,
+                    );
+                    win_toggle.hide();
+                } else {
+                    restore_and_focus_window(&win_toggle);
+                    search_input_ref.focus();
+                }
+            }),
+            MenuItem::new("设置与快捷键").on_select(move || {
+                restore_and_focus_window(&win_settings);
+                store::set_settings_open(true);
+            }),
+            MenuItem::new("重新连接索引服务").on_select(store::reconnect_or_refresh),
+            MenuItem::new("关于与检查更新").on_select(move || {
+                restore_and_focus_window(&win_about);
+                store::set_about_open(true);
+            }),
+            MenuItem::separator(),
+            autostart_tray_item(),
+            close_behavior_submenu(behavior, store::set_close_behavior),
+            MenuItem::separator(),
+            MenuItem::new("退出 Ramen").on_select(quit),
+        ])
+}
+
 fn install_system_tray(win: &WindowRef, search_input_ref: ElementRef) {
     let win_tray = win.clone();
-    // Memoize coarse connection state so high-frequency `StatusUpdated` / USN watch
-    // ticks never re-run `set_tray` and invalidate item IDs in an open tray menu.
+    // Memoize coarse connection state so tooltip stays current without rebuilding
+    // the tray menu on every `StatusUpdated` / USN tick or `CloseBehavior` change.
     let daemon_connected = computed(store::is_connected);
     effect(move || {
-        let behavior = store::close_behavior();
-        let tooltip = if daemon_connected.get() {
-            format!(
-                "Ramen v{} — 已连接 goz v{PINNED_GOZ_VERSION}",
-                crate::APP_VERSION
-            )
-        } else {
-            format!("Ramen v{} — Windows 全盘文件极速搜索", crate::APP_VERSION)
-        };
-
-        let win_click = win_tray.clone();
-        let win_toggle = win_tray.clone();
-        let win_settings = win_tray.clone();
-        let win_about = win_tray.clone();
-
-        set_tray(
-            tray()
-                .icon(icons::tray_icon_src())
-                .tooltip(tooltip)
-                .on_click(move |_| {
-                    let was_visible_focused = untracked(|| win_click.state())
-                        .is_some_and(|st| st.visible && st.focused && !st.minimized);
-                    toggle_window_visibility(&win_click);
-                    if !was_visible_focused {
-                        search_input_ref.focus();
-                    }
-                })
-                .menu([
-                    MenuItem::new("显示/隐藏窗口").on_select(move || {
-                        let visible_unminimized = untracked(|| win_toggle.state())
-                            .is_some_and(|st| st.visible && !st.minimized);
-                        if visible_unminimized {
-                            save_window_placement(
-                                &win_toggle,
-                                DEFAULT_WINDOW_PLACEMENT_KEY,
-                                820.0,
-                                540.0,
-                            );
-                            win_toggle.hide();
-                        } else {
-                            restore_and_focus_window(&win_toggle);
-                            search_input_ref.focus();
-                        }
-                    }),
-                    MenuItem::new("设置与快捷键").on_select(move || {
-                        restore_and_focus_window(&win_settings);
-                        store::set_settings_open(true);
-                    }),
-                    MenuItem::new("重新连接索引服务").on_select(store::reconnect_or_refresh),
-                    MenuItem::new("关于与检查更新").on_select(move || {
-                        restore_and_focus_window(&win_about);
-                        store::set_about_open(true);
-                    }),
-                    MenuItem::separator(),
-                    autostart_tray_item(),
-                    close_behavior_submenu(behavior, store::set_close_behavior),
-                    MenuItem::separator(),
-                    MenuItem::new("退出 Ramen").on_select(quit),
-                ]),
-        );
+        let _ = daemon_connected.get();
+        set_tray(build_ramen_tray(win_tray.clone(), search_input_ref));
     });
     cleanup(|| set_tray(None));
 }

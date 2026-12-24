@@ -11,7 +11,8 @@ pub const PINNED_GOZ_TAG: &str = "v0.7.2";
 ///
 /// Search order:
 /// 1. `RAMEN_GOZD_PATH` environment override (when pointing to an existing file)
-/// 2. Sibling `gozd.exe` beside the current executable (bundled installer/zip)
+/// 2. NSH 0.11.0 `windows.assets` layout (`<exe_dir>\nsh\assets\gozd-stage\gozd.exe`)
+/// 3. Sibling `gozd.exe` beside the current executable (legacy layout)
 pub fn locate_gozd_binary() -> Option<PathBuf> {
     if let Some(override_path) = std::env::var_os("RAMEN_GOZD_PATH") {
         let candidate = PathBuf::from(override_path);
@@ -23,13 +24,26 @@ pub fn locate_gozd_binary() -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
-        let bundled = dir.join("gozd.exe");
-        if bundled.is_file() {
-            return Some(bundled);
+        for candidate in packaged_gozd_candidates(dir) {
+            if candidate.is_file() {
+                return Some(candidate);
+            }
         }
     }
 
     None
+}
+
+fn packaged_gozd_candidates(exe_dir: &std::path::Path) -> [PathBuf; 3] {
+    [
+        exe_dir
+            .join("nsh")
+            .join("assets")
+            .join("gozd-stage")
+            .join("gozd.exe"),
+        exe_dir.join("gozd.exe"),
+        exe_dir.join("nsh").join("assets").join("gozd.exe"),
+    ]
 }
 
 /// Returns the bundled `gozd.exe` path or a clear error if it is missing.
@@ -83,5 +97,19 @@ mod tests {
         assert!(!server_matches_pinned("gozd 0.7.20"));
         assert!(!server_matches_pinned("gozd 0.7.2-rc1"));
         assert!(!server_matches_pinned("everything 0.7.2"));
+    }
+
+    #[test]
+    fn packaged_gozd_candidates_prioritize_nsh_assets_layout() {
+        let dir = std::path::Path::new("C:\\Apps\\Ramen");
+        let candidates = packaged_gozd_candidates(dir);
+        assert_eq!(
+            candidates[0],
+            dir.join("nsh")
+                .join("assets")
+                .join("gozd-stage")
+                .join("gozd.exe")
+        );
+        assert_eq!(candidates[1], dir.join("gozd.exe"));
     }
 }
