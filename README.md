@@ -6,7 +6,7 @@
 
 **专为 Windows 打造的毫秒级原生全盘文件极速搜索工具**
 
-基于 **Rust + [NSH](https://github.com/longbridge/nsh) `0.11.0` + [Bento](https://github.com/Summe-rsnow/Bento) `v2.2.0`** 构建，集成 **[goz](https://github.com/mustafaahci/goz)** NTFS 索引服务，纯原生渲染。
+基于 **Rust + [NSH](https://github.com/longbridge/nsh) `0.11.0` + [Bento](https://github.com/Summe-rsnow/Bento) `v2.2.2`** 构建，集成 **[goz](https://github.com/mustafaahci/goz)** NTFS 索引服务，纯原生渲染。
 
 <p>
   <a href="https://github.com/Summe-rsnow/Ramen/releases"><img src="https://img.shields.io/github/v/release/Summe-rsnow/Ramen?style=flat-square&label=Release&color=f97316" alt="Latest Release" /></a>

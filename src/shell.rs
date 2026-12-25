@@ -349,15 +349,10 @@ fn build_ramen_tray(win_tray: WindowRef, search_input_ref: ElementRef) -> Tray {
         })
         .menu([
             MenuItem::new("显示/隐藏窗口").on_select(move || {
-                let visible_unminimized = untracked(|| win_toggle.state())
-                    .is_some_and(|st| st.visible && !st.minimized);
+                let visible_unminimized =
+                    untracked(|| win_toggle.state()).is_some_and(|st| st.visible && !st.minimized);
                 if visible_unminimized {
-                    save_window_placement(
-                        &win_toggle,
-                        DEFAULT_WINDOW_PLACEMENT_KEY,
-                        820.0,
-                        540.0,
-                    );
+                    save_window_placement(&win_toggle, DEFAULT_WINDOW_PLACEMENT_KEY, 820.0, 540.0);
                     win_toggle.hide();
                 } else {
                     restore_and_focus_window(&win_toggle);
