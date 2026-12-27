@@ -645,7 +645,9 @@ fn show_row_context_menu(row: &SearchRow, at: Point<Points>) {
             MenuItem::new("仅在此目录搜索")
                 .on_select(move || store::set_scope(Some(scope_dir.clone()))),
             MenuItem::separator(),
-            MenuItem::new("移至回收站").on_select(move || store::trash_entry(&row_trash)),
+            MenuItem::new("移至回收站").on_select(move || {
+                store::request_trash_entry(row_trash.clone());
+            }),
         ],
         at,
     ));
@@ -678,7 +680,7 @@ pub fn inline_notice_banner(
     tone: ValueTone,
     icon_markup: &'static str,
     message: impl Fn() -> String + 'static,
-    action_label: Option<&'static str>,
+    action_label: Option<SharedString>,
     action_disabled: impl Fn() -> bool + 'static,
     on_action: impl Fn() + 'static,
 ) -> impl IntoElement {

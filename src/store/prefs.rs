@@ -8,11 +8,11 @@ use nsh_core::storage::Storage;
 
 use super::state::{
     AboutOpen, AutoRefreshState, CloseBehaviorState, DaemonConnState, DaemonUiState,
-    GlobalHotkeyState, HotkeyStatusState, MatchCase, RamenPrefs, SettingsOpen, SyntaxHelpOpen,
-    ThemeModeState, UninstallConfirmOpen, about_open_sig, auto_refresh_sig, close_behavior_sig,
-    daemon_conn_sig, global_hotkey_sig, hotkey_status_sig, is_test_seeded, match_case_sig,
-    settings_open_sig, syntax_help_open_sig, theme_mode_sig, uninstall_confirm_open_sig,
-    update_status_sig,
+    GlobalHotkeyState, HotkeyStatusState, MatchCase, RamenPrefs, SearchRow, SettingsOpen,
+    SyntaxHelpOpen, ThemeModeState, TrashConfirmTarget, UninstallConfirmOpen, about_open_sig,
+    auto_refresh_sig, close_behavior_sig, daemon_conn_sig, global_hotkey_sig, hotkey_status_sig,
+    is_test_seeded, match_case_sig, settings_open_sig, syntax_help_open_sig, theme_mode_sig,
+    trash_confirm_target_sig, uninstall_confirm_open_sig, update_status_sig,
 };
 
 const PREFS_STORAGE_KEY: &str = "ramen.prefs.v1";
@@ -149,8 +149,24 @@ pub fn set_uninstall_confirm_open(open: bool) {
     uninstall_confirm_open_sig().set(UninstallConfirmOpen(open));
 }
 
+pub fn trash_confirm_target() -> Option<SearchRow> {
+    trash_confirm_target_sig().get().0
+}
+
+pub fn request_trash_entry(row: SearchRow) {
+    trash_confirm_target_sig().set(TrashConfirmTarget(Some(row)));
+}
+
+pub fn close_trash_confirm() {
+    trash_confirm_target_sig().set(TrashConfirmTarget(None));
+}
+
 /// Closes whichever modal dialog is topmost (returns `true` if a dialog was closed).
 pub fn dismiss_top_dialog() -> bool {
+    if trash_confirm_target_sig().get_untracked().0.is_some() {
+        close_trash_confirm();
+        return true;
+    }
     if uninstall_confirm_open_sig().get_untracked().0 {
         set_uninstall_confirm_open(false);
         return true;

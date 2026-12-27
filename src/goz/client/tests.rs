@@ -2,8 +2,8 @@
 
 use std::collections::VecDeque;
 use std::io;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,10 +12,9 @@ use goz_core::proto::{
     encode_response_frame, feature,
 };
 use goz_core::types::{SortDir, SortKey, SortSpec};
-use parking_lot::{Condvar, Mutex};
 
-use super::engine::{EngineShared, QueryInbox, WorkerExitGuard};
-use super::pipe::{CancelWait, FramedPipe, PipeIo};
+use super::engine::{EngineShared, QueryInbox, WorkItem, WorkerExitGuard, next_work_item};
+use super::pipe::{CancelWait, FramedPipe, PIPE_READ_BUF_SIZE, PipeIo, lock_unpoisoned};
 use super::{ClientError, DaemonConnectionState, EngineEvent, SearchEngine, SearchParams};
 use crate::goz::query::FileCategory;
 
@@ -232,7 +231,8 @@ fn search_engine_generation_coalesces_and_drains_events_fifo() {
         query_cv: Condvar::new(),
         watch_lock: Mutex::new(()),
         watch_cv: Condvar::new(),
-        cancel_wait: CancelWait::new(),
+        query_cancel_wait: CancelWait::new(),
+        watch_cancel_wait: CancelWait::new(),
         done_lock: Mutex::new(()),
         done_cv: Condvar::new(),
         events: Mutex::new(VecDeque::new()),
@@ -243,7 +243,7 @@ fn search_engine_generation_coalesces_and_drains_events_fifo() {
         .latest_gen
         .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
         + 1;
-    shared.inbox.lock().pending_search = Some((
+    lock_unpoisoned(&shared.inbox).pending_search = Some((
         g1,
         SearchParams {
             raw_query: "r".into(),
@@ -254,7 +254,7 @@ fn search_engine_generation_coalesces_and_drains_events_fifo() {
         .latest_gen
         .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
         + 1;
-    shared.inbox.lock().pending_search = Some((
+    lock_unpoisoned(&shared.inbox).pending_search = Some((
         g2,
         SearchParams {
             raw_query: "ramen".into(),
@@ -264,7 +264,10 @@ fn search_engine_generation_coalesces_and_drains_events_fifo() {
     assert_eq!(g1, 1);
     assert_eq!(g2, 2);
 
-    let popped = shared.inbox.lock().pending_search.take().unwrap();
+    let popped = lock_unpoisoned(&shared.inbox)
+        .pending_search
+        .take()
+        .unwrap();
     assert_eq!(popped.0, 2);
     assert_eq!(popped.1.raw_query, "ramen");
 
@@ -273,7 +276,7 @@ fn search_engine_generation_coalesces_and_drains_events_fifo() {
         generation: 2,
         message: "bad syntax".into(),
     });
-    let drained: Vec<_> = shared.events.lock().drain(..).collect();
+    let drained: Vec<_> = lock_unpoisoned(&shared.events).drain(..).collect();
     assert_eq!(drained.len(), 2);
     assert_eq!(
         drained[0],
@@ -286,7 +289,7 @@ fn search_engine_generation_coalesces_and_drains_events_fifo() {
             message: "bad syntax".into(),
         }
     );
-    assert!(shared.events.lock().is_empty());
+    assert!(lock_unpoisoned(&shared.events).is_empty());
 }
 
 #[test]
@@ -343,7 +346,8 @@ fn search_engine_shutdown_completes_promptly_even_when_worker_is_blocked() {
         query_cv: Condvar::new(),
         watch_lock: Mutex::new(()),
         watch_cv: Condvar::new(),
-        cancel_wait: CancelWait::new(),
+        query_cancel_wait: CancelWait::new(),
+        watch_cancel_wait: CancelWait::new(),
         done_lock: Mutex::new(()),
         done_cv: Condvar::new(),
         events: Mutex::new(VecDeque::new()),
@@ -358,9 +362,9 @@ fn search_engine_shutdown_completes_promptly_even_when_worker_is_blocked() {
             shared: &shared_worker,
         };
         let (lock, cv) = &*gate_worker;
-        let mut released = lock.lock();
+        let mut released = lock_unpoisoned(lock);
         while !*released {
-            cv.wait(&mut released);
+            released = cv.wait(released).unwrap_or_else(|e| e.into_inner());
         }
     });
 
@@ -377,7 +381,7 @@ fn search_engine_shutdown_completes_promptly_even_when_worker_is_blocked() {
     // Release the synthetic blocked thread so the test process exits cleanly.
     {
         let (lock, cv) = &*gate;
-        *lock.lock() = true;
+        *lock_unpoisoned(lock) = true;
         cv.notify_all();
     }
 
@@ -397,4 +401,158 @@ fn search_engine_normal_shutdown_joins_promptly() {
         elapsed < Duration::from_secs(1),
         "normal SearchEngine::shutdown took too long: {elapsed:?}"
     );
+}
+
+#[test]
+fn next_response_enforces_overall_deadline_across_trickle_reads() {
+    struct TricklePipe {
+        elapsed: Instant,
+        reads: usize,
+    }
+
+    impl PipeIo for TricklePipe {
+        fn available(&mut self) -> io::Result<u32> {
+            Ok(1)
+        }
+
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.reads += 1;
+            self.elapsed += Duration::from_millis(25);
+            // Send 1 byte of an incomplete frame header each read so the deadline must still fire.
+            buf[0] = 0;
+            Ok(1)
+        }
+
+        fn write_all(&mut self, _buf: &[u8]) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn now(&self) -> Instant {
+            self.elapsed
+        }
+
+        fn pause(&mut self, time: Duration, _cancelled: &dyn Fn() -> bool) {
+            self.elapsed += time;
+        }
+    }
+
+    let mut pipe = FramedPipe::new(TricklePipe {
+        elapsed: Instant::now(),
+        reads: 0,
+    });
+    let err = pipe
+        .next_response(Some(Duration::from_millis(60)), &|| false)
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ClientError::Protocol("daemon did not reply in time".to_owned())
+    );
+}
+
+#[test]
+fn submit_search_does_not_wake_watch_cancel_wait() {
+    let engine = SearchEngine::new();
+    let watch_wait = Arc::clone(&engine.shared.watch_cancel_wait);
+    let woke_early = Arc::new(AtomicBool::new(false));
+    let woke_worker = Arc::clone(&woke_early);
+
+    let start = Instant::now();
+    let handle = thread::spawn(move || {
+        watch_wait.wait_for_unless(Duration::from_millis(120), &|| false);
+        if start.elapsed() < Duration::from_millis(90) {
+            woke_worker.store(true, std::sync::atomic::Ordering::Release);
+        }
+    });
+
+    thread::sleep(Duration::from_millis(20));
+    engine.submit_search(SearchParams {
+        raw_query: "hello".into(),
+        ..SearchParams::default()
+    });
+    handle.join().unwrap();
+    assert!(
+        !woke_early.load(std::sync::atomic::Ordering::Acquire),
+        "submit_search must not wake watch_cancel_wait"
+    );
+}
+
+#[test]
+fn watch_throttle_coalesces_burst_and_fires_trailing_refresh() {
+    let shared = Arc::new(EngineShared {
+        latest_gen: AtomicU64::new(1),
+        shutdown: AtomicBool::new(false),
+        auto_refresh_on_change: AtomicBool::new(true),
+        watch_enabled: AtomicBool::new(true),
+        query_done: AtomicBool::new(false),
+        watch_done: AtomicBool::new(false),
+        inbox: Mutex::new(QueryInbox {
+            last_search: Some((1, SearchParams::default())),
+            ..QueryInbox::default()
+        }),
+        query_cv: Condvar::new(),
+        watch_lock: Mutex::new(()),
+        watch_cv: Condvar::new(),
+        query_cancel_wait: CancelWait::new(),
+        watch_cancel_wait: CancelWait::new(),
+        done_lock: Mutex::new(()),
+        done_cv: Condvar::new(),
+        events: Mutex::new(VecDeque::new()),
+    });
+
+    let debounce = Duration::from_millis(45);
+    let t0 = Instant::now();
+
+    // Leading event fires immediately.
+    shared.request_refresh_after_watch_with_debounce(t0, debounce);
+    assert_eq!(next_work_item(&shared), Some(WorkItem::Status));
+    assert_eq!(
+        next_work_item(&shared),
+        Some(WorkItem::Search {
+            generation: 1,
+            params: SearchParams::default(),
+        })
+    );
+
+    // Rapid burst arriving within the debounce window must NOT be dropped; it schedules one trailing refresh.
+    shared.request_refresh_after_watch_with_debounce(t0 + Duration::from_millis(10), debounce);
+    shared.request_refresh_after_watch_with_debounce(t0 + Duration::from_millis(20), debounce);
+    {
+        let inbox = lock_unpoisoned(&shared.inbox);
+        assert!(!inbox.status_requested);
+        assert!(!inbox.refresh_requested);
+        assert!(inbox.watch_refresh_due.is_some());
+    }
+
+    // `next_work_item` blocks until the trailing deadline and emits the coalesced trailing refresh.
+    let wait_start = Instant::now();
+    assert_eq!(next_work_item(&shared), Some(WorkItem::Status));
+    assert!(
+        wait_start.elapsed() < Duration::from_secs(1),
+        "trailing refresh should fire promptly after debounce"
+    );
+    assert_eq!(
+        next_work_item(&shared),
+        Some(WorkItem::Search {
+            generation: 1,
+            params: SearchParams::default(),
+        })
+    );
+    assert!(lock_unpoisoned(&shared.inbox).watch_refresh_due.is_none());
+}
+
+#[test]
+fn framed_pipe_reuses_read_buffer_without_reallocating() {
+    let buf = vec![0u8; PIPE_READ_BUF_SIZE];
+    let orig_ptr = buf.as_ptr();
+    let orig_cap = buf.capacity();
+
+    let pipe1 = FramedPipe::with_buf(ScriptedPipe::new(Vec::new()), buf);
+    let recycled = pipe1.into_buf();
+    assert_eq!(recycled.as_ptr(), orig_ptr);
+    assert_eq!(recycled.capacity(), orig_cap);
+
+    let pipe2 = FramedPipe::with_buf(ScriptedPipe::new(Vec::new()), recycled);
+    let recycled2 = pipe2.into_buf();
+    assert_eq!(recycled2.as_ptr(), orig_ptr);
+    assert_eq!(recycled2.len(), PIPE_READ_BUF_SIZE);
 }

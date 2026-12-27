@@ -3,6 +3,7 @@
 use std::sync::atomic::Ordering;
 
 use super::engine::{EngineShared, WorkerExitGuard};
+use super::pipe::lock_unpoisoned;
 
 pub(super) fn watch_worker_loop(shared: &EngineShared) {
     let _exit = WorkerExitGuard {
@@ -11,11 +12,14 @@ pub(super) fn watch_worker_loop(shared: &EngineShared) {
     };
     loop {
         {
-            let mut guard = shared.watch_lock.lock();
+            let mut guard = lock_unpoisoned(&shared.watch_lock);
             while !shared.shutdown.load(Ordering::Acquire)
                 && !shared.watch_enabled.load(Ordering::Acquire)
             {
-                shared.watch_cv.wait(&mut guard);
+                guard = shared
+                    .watch_cv
+                    .wait(guard)
+                    .unwrap_or_else(|e| e.into_inner());
             }
         }
 
@@ -49,14 +53,16 @@ fn run_windows_watch_session(shared: &EngineShared) {
         return;
     }
 
-    let mut client =
-        match GozClient::connect_with_wait(&should_stop, Some(Arc::clone(&shared.cancel_wait))) {
-            Ok(c) => c,
-            Err(e) => {
-                emit_connection_error(shared, e);
-                return;
-            }
-        };
+    let mut client = match GozClient::connect_with_wait(
+        &should_stop,
+        Some(Arc::clone(&shared.watch_cancel_wait)),
+    ) {
+        Ok(c) => c,
+        Err(e) => {
+            emit_connection_error(shared, e);
+            return;
+        }
+    };
 
     let hello = match client.hello_cancellable(&should_stop) {
         Ok(h) => h,
@@ -70,7 +76,7 @@ fn run_windows_watch_session(shared: &EngineShared) {
         return;
     }
 
-    if let Err(e) = client.start_watch(250, &should_stop) {
+    if let Err(e) = client.start_watch(800, &should_stop) {
         emit_connection_error(shared, e);
         return;
     }

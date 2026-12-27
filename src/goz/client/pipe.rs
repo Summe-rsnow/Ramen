@@ -2,7 +2,7 @@
 
 use std::fmt;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -10,12 +10,16 @@ use goz_core::proto::{
     DaemonStatus, FrameDecoder, MAX_SERVER_FRAME, PROTO_VERSION, QueryRequest, QueryResults,
     Request, Response, ResultItem, decode_response_frame, encode_request,
 };
-use parking_lot::{Condvar, Mutex};
 
 #[cfg(target_os = "windows")]
 use goz_core::proto::{PIPE_NAME, VolumeGen};
 
+pub(crate) fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub(crate) const READ_DEADLINE: Duration = Duration::from_secs(30);
+pub(crate) const PIPE_READ_BUF_SIZE: usize = 256 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 const WATCH_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
@@ -33,16 +37,19 @@ impl CancelWait {
     }
 
     pub(crate) fn notify_all(&self) {
-        let _guard = self.lock.lock();
+        let _guard = lock_unpoisoned(&self.lock);
         self.cv.notify_all();
     }
 
     pub(crate) fn wait_for_unless(&self, duration: Duration, cancelled: &dyn Fn() -> bool) {
-        let mut guard = self.lock.lock();
+        let guard = lock_unpoisoned(&self.lock);
         if cancelled() {
             return;
         }
-        let _ = self.cv.wait_for(&mut guard, duration);
+        let _ = self
+            .cv
+            .wait_timeout(guard, duration)
+            .unwrap_or_else(|e| e.into_inner());
     }
 }
 
@@ -114,12 +121,25 @@ pub(crate) struct FramedPipe<P: PipeIo> {
 }
 
 impl<P: PipeIo> FramedPipe<P> {
+    #[cfg(test)]
     pub(crate) fn new(io: P) -> Self {
+        Self::with_buf(io, vec![0u8; PIPE_READ_BUF_SIZE])
+    }
+
+    pub(crate) fn with_buf(io: P, mut buf: Vec<u8>) -> Self {
+        if buf.len() < PIPE_READ_BUF_SIZE {
+            buf.resize(PIPE_READ_BUF_SIZE, 0);
+        }
         Self {
             io,
             decoder: FrameDecoder::new(MAX_SERVER_FRAME),
-            buf: vec![0u8; 256 * 1024],
+            buf,
         }
+    }
+
+    #[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+    pub(crate) fn into_buf(self) -> Vec<u8> {
+        self.buf
     }
 
     pub(crate) fn send(&mut self, req: &Request) -> Result<(), ClientError> {
@@ -135,7 +155,15 @@ impl<P: PipeIo> FramedPipe<P> {
         deadline: Option<Duration>,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Option<Response>, ClientError> {
-        let mut expire_at = deadline.map(|d| self.io.now() + d);
+        let expire_at = deadline.map(|d| self.io.now() + d);
+        self.next_response_until(expire_at, cancelled)
+    }
+
+    pub(crate) fn next_response_until(
+        &mut self,
+        expire_at: Option<Instant>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Option<Response>, ClientError> {
         loop {
             if cancelled() {
                 return Ok(None);
@@ -162,7 +190,7 @@ impl<P: PipeIo> FramedPipe<P> {
                         "daemon did not reply in time".to_owned(),
                     ));
                 }
-                let step = if deadline.is_some() {
+                let step = if expire_at.is_some() {
                     POLL_INTERVAL
                 } else {
                     WATCH_POLL_INTERVAL
@@ -183,7 +211,13 @@ impl<P: PipeIo> FramedPipe<P> {
                 return Err(ClientError::Protocol("daemon closed the pipe".to_owned()));
             }
             self.decoder.feed(&self.buf[..n]);
-            expire_at = deadline.map(|d| self.io.now() + d);
+            if let Some(limit) = expire_at
+                && self.io.now() > limit
+            {
+                return Err(ClientError::Protocol(
+                    "daemon did not reply in time".to_owned(),
+                ));
+            }
         }
     }
 
@@ -269,6 +303,7 @@ impl<P: PipeIo> FramedPipe<P> {
         }
         self.send(&Request::Query(req))?;
 
+        let expire_at = Some(self.io.now() + READ_DEADLINE);
         let mut items = Vec::new();
         let mut total: u64;
         let mut volumes_incomplete = false;
@@ -277,7 +312,7 @@ impl<P: PipeIo> FramedPipe<P> {
         let mut truncated = false;
 
         loop {
-            let Some(resp) = self.next_response(Some(READ_DEADLINE), cancelled)? else {
+            let Some(resp) = self.next_response_until(expire_at, cancelled)? else {
                 return Ok(None);
             };
             match resp {
@@ -391,6 +426,15 @@ impl GozClient {
         cancelled: &dyn Fn() -> bool,
         cancel_wait: Option<Arc<CancelWait>>,
     ) -> Result<Self, ClientError> {
+        let mut no_buf = None;
+        Self::connect_with_wait_and_buf(cancelled, cancel_wait, &mut no_buf)
+    }
+
+    pub(crate) fn connect_with_wait_and_buf(
+        cancelled: &dyn Fn() -> bool,
+        cancel_wait: Option<Arc<CancelWait>>,
+        read_buf: &mut Option<Vec<u8>>,
+    ) -> Result<Self, ClientError> {
         #[cfg(target_os = "windows")]
         {
             use std::fs::OpenOptions;
@@ -447,17 +491,34 @@ impl GozClient {
                 Ok(false) | Err(_) => return Err(ClientError::Untrusted),
             }
 
+            let buf = read_buf
+                .take()
+                .unwrap_or_else(|| vec![0u8; PIPE_READ_BUF_SIZE]);
             Ok(Self {
-                framed: FramedPipe::new(WinPipeIo {
-                    file: pipe,
-                    cancel_wait,
-                }),
+                framed: FramedPipe::with_buf(
+                    WinPipeIo {
+                        file: pipe,
+                        cancel_wait,
+                    },
+                    buf,
+                ),
             })
         }
         #[cfg(not(target_os = "windows"))]
         {
-            let _ = (cancelled, cancel_wait);
+            let _ = (cancelled, cancel_wait, read_buf);
             Err(ClientError::Unreachable)
+        }
+    }
+
+    pub(crate) fn into_read_buf(self) -> Vec<u8> {
+        #[cfg(target_os = "windows")]
+        {
+            self.framed.into_buf()
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Vec::new()
         }
     }
 

@@ -177,8 +177,8 @@ pub fn result_count() -> usize {
     results_sig().with(|r| r.0.len())
 }
 
-pub fn result_keys() -> Vec<String> {
-    results_sig().with(|r| r.0.iter().map(|row| row.item.path.clone()).collect())
+pub fn result_keys() -> Vec<SharedString> {
+    results_sig().with(|r| r.0.iter().map(|row| row.path_key.clone()).collect())
 }
 
 pub fn result_at(index: usize) -> Option<SearchRow> {

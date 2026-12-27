@@ -7,8 +7,8 @@ use super::prefs::persist_prefs;
 use super::state::{
     AutoRefreshState, DaemonConnState, DaemonStatusState, DaemonUiState, HasSearchedInitial,
     VolumesIncomplete, auto_refresh_sig, current_engine, daemon_conn_sig, daemon_status_sig,
-    has_searched_initial_sig, service_busy_sig, service_error_sig, service_label_sig,
-    volumes_incomplete_sig,
+    has_searched_initial_sig, lock_unpoisoned, service_busy_sig, service_error_sig,
+    service_label_sig, volumes_incomplete_sig,
 };
 use crate::goz::{DaemonConnectionState, DaemonStatus, VolumePhase};
 
@@ -129,7 +129,7 @@ pub fn auto_refresh() -> bool {
 pub fn set_auto_refresh(enabled: bool) {
     auto_refresh_sig().set(AutoRefreshState(enabled));
     if let Some(engine) = current_engine() {
-        engine.lock().set_auto_refresh(enabled);
+        lock_unpoisoned(&engine).set_auto_refresh(enabled);
     }
     persist_prefs();
 }

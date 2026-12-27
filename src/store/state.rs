@@ -3,14 +3,17 @@
 //! All [`Signal`] accessors are strictly `pub(super)` — never `pub`.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use bento::hotkey::{HotkeyBinding, HotkeyStatus};
 use bento::shell::{CloseBehavior, ThemeMode};
 use bento::updater::UpdateStatus;
 use nsh_core::prelude::*;
-use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+
+pub(super) fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 use crate::goz::{
     DaemonConnectionState, DaemonServiceState, DaemonStatus, FileCategory, FileIconKind,
@@ -79,6 +82,7 @@ impl DaemonUiState {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchRow {
     pub item: ResultItem,
+    pub path_key: SharedString,
     pub parent_dir: SharedString,
     pub file_name: SharedString,
     pub icon_kind: FileIconKind,
@@ -102,6 +106,7 @@ impl SearchRow {
             .unwrap_or_else(|| "—".into());
 
         Self {
+            path_key: SharedString::from(item.path.clone()),
             parent_dir: SharedString::from(parent.to_owned()),
             file_name: SharedString::from(name.to_owned()),
             icon_kind,
@@ -240,6 +245,9 @@ pub(super) struct SyntaxHelpOpen(pub(super) bool);
 pub(super) struct UninstallConfirmOpen(pub(super) bool);
 
 #[derive(Default, Clone, PartialEq)]
+pub(super) struct TrashConfirmTarget(pub(super) Option<SearchRow>);
+
+#[derive(Default, Clone, PartialEq)]
 pub(super) struct TestSeededState(pub(super) bool);
 
 #[derive(Default, Clone, PartialEq)]
@@ -362,6 +370,9 @@ pub(super) fn syntax_help_open_sig() -> Signal<SyntaxHelpOpen> {
 pub(super) fn uninstall_confirm_open_sig() -> Signal<UninstallConfirmOpen> {
     global::<UninstallConfirmOpen>()
 }
+pub(super) fn trash_confirm_target_sig() -> Signal<TrashConfirmTarget> {
+    global::<TrashConfirmTarget>()
+}
 pub(super) fn update_status_sig() -> Signal<UpdateStatus> {
     global::<UpdateStatus>()
 }
@@ -436,14 +447,14 @@ pub(super) fn current_search_params() -> SearchParams {
 pub(super) fn record_generation(generation: u64) {
     search_gen_sig().set(SearchGenState(generation));
     let timers = query_timers_sig().with_untracked(|m| Arc::clone(&m.0));
-    let mut guard = timers.lock();
+    let mut guard = lock_unpoisoned(&timers);
     guard.retain(|g, _| generation.saturating_sub(*g) < 32);
     guard.insert(generation, std::time::Instant::now());
 }
 
 pub(super) fn take_generation_elapsed_ms(generation: u64) -> Option<u64> {
     let timers = query_timers_sig().with_untracked(|m| Arc::clone(&m.0));
-    let started = timers.lock().remove(&generation)?;
+    let started = lock_unpoisoned(&timers).remove(&generation)?;
     Some(started.elapsed().as_millis() as u64)
 }
 

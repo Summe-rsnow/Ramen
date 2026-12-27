@@ -190,7 +190,9 @@ fn version_mismatch_banner() -> impl IntoElement {
                         "当前连接的守护进程版本为 {server}，与 Ramen 目标版本 gozd {PINNED_GOZ_VERSION} 不一致，建议升级以获得完整特性支持。"
                     )
                 },
-                Some("升级到 goz v0.7.2"),
+                Some(SharedString::from(format!(
+                    "升级到 goz v{PINNED_GOZ_VERSION}"
+                ))),
                 store::service_action_busy,
                 store::install_or_upgrade_service_action,
             )
@@ -206,7 +208,7 @@ fn query_error_banner() -> impl IntoElement {
                 ValueTone::Bad,
                 icons::ALERT_CIRCLE,
                 move || store::query_error().unwrap_or_default(),
-                Some("清空搜索"),
+                Some(SharedString::from("清空搜索")),
                 || false,
                 store::clear_query,
             )

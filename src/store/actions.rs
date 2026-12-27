@@ -1,8 +1,9 @@
 //! Store actions: debounced `SearchEngine` dispatch, 32ms event polling,
 //! UAC service management (`gozd` v0.7.2), file/clipboard launchers, and release checks.
 
-use std::cell::RefCell;
-use std::path::Path;
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 use bento::updater::trigger_update_check;
@@ -13,8 +14,8 @@ use super::prefs::notices;
 use super::search::{apply_search_outcome, set_query_error};
 use super::state::{
     SearchRow, current_engine, current_search_params, ensure_engine, is_daemon_probe_suppressed,
-    is_service_busy, is_test_seeded, record_generation, set_service_busy, take_engine,
-    update_status_sig,
+    is_service_busy, is_test_seeded, lock_unpoisoned, record_generation, set_service_busy,
+    take_engine, update_status_sig,
 };
 use super::test_seed::refresh_seeded_results;
 use crate::goz::{
@@ -34,77 +35,135 @@ fn cancel_pending_search_timer() {
     });
 }
 
+const ACTIVE_POLL_INTERVAL: Duration = Duration::from_millis(32);
+const HIDDEN_POLL_INTERVAL: Duration = Duration::from_millis(500);
+
 /// Starts the `32ms` `SearchEngine` event queue poller under the current shell owner.
 ///
 /// When [`super::seed_results_for_test`] or [`super::seed_offline_for_test`] has already
 /// seeded deterministic test data, polling is skipped so host SCM/daemon state cannot
 /// overwrite headless UI tests.
 pub fn start_engine_poller() {
+    start_engine_poller_with_visibility(|| true);
+}
+
+/// Starts the `SearchEngine` event queue poller using a recursive `set_timeout` loop:
+/// `32ms` when `is_visible()` is true and `500ms` when hidden in the system tray,
+/// cancelled cleanly on owner cleanup.
+pub fn start_engine_poller_with_visibility(is_visible: impl Fn() -> bool + 'static) {
     if is_test_seeded() || is_daemon_probe_suppressed() {
         return;
     }
 
     let engine = ensure_engine();
-    engine.lock().probe_daemon();
+    lock_unpoisoned(&engine).probe_daemon();
 
-    let status_poll_ticks = std::cell::Cell::new(0u32);
-    set_interval(Duration::from_millis(32), move || {
-        if is_test_seeded() {
+    let stopped = Rc::new(Cell::new(false));
+    let active_timer: Rc<RefCell<Option<Spawned<()>>>> = Rc::new(RefCell::new(None));
+    let is_visible: Rc<dyn Fn() -> bool> = Rc::new(is_visible);
+    let status_poll_ticks = Rc::new(Cell::new(0u32));
+
+    fn schedule_next_poll(
+        stopped: Rc<Cell<bool>>,
+        active_timer: Rc<RefCell<Option<Spawned<()>>>>,
+        is_visible: Rc<dyn Fn() -> bool>,
+        status_poll_ticks: Rc<Cell<u32>>,
+    ) {
+        if stopped.get() {
             return;
         }
-        let events = match current_engine() {
-            Some(engine) => engine.lock().drain_events(),
-            None => return,
-        };
-
-        for event in events {
-            match event {
-                EngineEvent::DaemonState(conn) => set_daemon_connection(conn),
-                EngineEvent::StatusUpdated(status) => set_daemon_status(status),
-                EngineEvent::SearchResults {
-                    generation,
-                    outcome,
-                } => apply_search_outcome(generation, outcome),
-                EngineEvent::SearchRefused {
-                    generation,
-                    message,
-                } => set_query_error(generation, format!("查询语法错误：{message}")),
-                EngineEvent::SearchFailed {
-                    generation,
-                    message,
-                } => set_query_error(generation, format!("搜索请求失败：{message}")),
-                EngineEvent::IndexChanged { .. } => {
-                    // `SearchEngine` automatically queues status + optional search refresh on IndexChanged.
-                }
-            }
-        }
-
-        // Poll daemon status every ~1.5s while indexing is still incomplete (`ISSUE-010`)
-        // so the UI transitions to Live automatically without requiring manual refresh.
-        let still_indexing = matches!(
-            super::daemon::daemon_state_untracked(),
-            super::state::DaemonUiState::Connected { ready: false, .. }
-        ) || (super::daemon::is_connected()
-            && untracked(super::search::volumes_incomplete));
-        if still_indexing {
-            let next = status_poll_ticks.get().wrapping_add(1);
-            status_poll_ticks.set(next);
-            if next.is_multiple_of(48)
-                && let Some(engine) = current_engine()
-            {
-                engine.lock().request_status();
-            }
+        let delay = if is_visible() {
+            ACTIVE_POLL_INTERVAL
         } else {
-            status_poll_ticks.set(0);
+            HIDDEN_POLL_INTERVAL
+        };
+        let stopped_cb = Rc::clone(&stopped);
+        let timer_cb = Rc::clone(&active_timer);
+        let visible_cb = Rc::clone(&is_visible);
+        let ticks_cb = Rc::clone(&status_poll_ticks);
+        let task = Owner::detached().run(move || {
+            set_timeout(delay, move || {
+                *timer_cb.borrow_mut() = None;
+                if stopped_cb.get() {
+                    return;
+                }
+                if !is_test_seeded() {
+                    let visible = visible_cb();
+                    if let Some(engine) = current_engine() {
+                        let events = lock_unpoisoned(&engine).drain_events();
+                        for event in events {
+                            match event {
+                                EngineEvent::DaemonState(conn) => set_daemon_connection(conn),
+                                EngineEvent::StatusUpdated(status) => set_daemon_status(status),
+                                EngineEvent::SearchResults {
+                                    generation,
+                                    outcome,
+                                } => apply_search_outcome(generation, outcome),
+                                EngineEvent::SearchRefused {
+                                    generation,
+                                    message,
+                                } => {
+                                    set_query_error(generation, format!("查询语法错误：{message}"))
+                                }
+                                EngineEvent::SearchFailed {
+                                    generation,
+                                    message,
+                                } => {
+                                    set_query_error(generation, format!("搜索请求失败：{message}"))
+                                }
+                                EngineEvent::IndexChanged { .. } => {
+                                    // `SearchEngine` automatically queues status + optional search refresh on IndexChanged.
+                                }
+                            }
+                        }
+                    }
+
+                    // Poll daemon status every ~1.5s while visible and indexing is still incomplete (`ISSUE-010`)
+                    // so the UI transitions to Live automatically without requiring manual refresh.
+                    if !visible {
+                        ticks_cb.set(0);
+                    } else {
+                        let still_indexing = matches!(
+                            super::daemon::daemon_state_untracked(),
+                            super::state::DaemonUiState::Connected { ready: false, .. }
+                        ) || (super::daemon::is_connected()
+                            && untracked(super::search::volumes_incomplete));
+                        if still_indexing {
+                            let next = ticks_cb.get().wrapping_add(1);
+                            ticks_cb.set(next);
+                            if next.is_multiple_of(48)
+                                && let Some(engine) = current_engine()
+                            {
+                                lock_unpoisoned(&engine).request_status();
+                            }
+                        } else {
+                            ticks_cb.set(0);
+                        }
+                    }
+                }
+                schedule_next_poll(stopped_cb, timer_cb, visible_cb, ticks_cb);
+            })
+        });
+        *active_timer.borrow_mut() = Some(task);
+    }
+
+    let stopped_cleanup = Rc::clone(&stopped);
+    let timer_cleanup = Rc::clone(&active_timer);
+    cleanup(move || {
+        stopped_cleanup.set(true);
+        if let Some(prev) = timer_cleanup.borrow_mut().take() {
+            prev.cancel();
         }
     });
+
+    schedule_next_poll(stopped, active_timer, is_visible, status_poll_ticks);
 }
 
 /// Cancels any pending search debounce timer and shuts down `SearchEngine` worker threads.
 pub fn shutdown_engine() {
     cancel_pending_search_timer();
     if let Some(engine) = take_engine() {
-        engine.lock().shutdown();
+        lock_unpoisoned(&engine).shutdown();
     }
 }
 
@@ -140,7 +199,7 @@ pub fn submit_search_immediate() {
 
     let params = current_search_params();
     let engine = ensure_engine();
-    let generation = engine.lock().submit_search(params);
+    let generation = lock_unpoisoned(&engine).submit_search(params);
     record_generation(generation);
 }
 
@@ -153,7 +212,7 @@ pub fn reconnect_or_refresh() {
 
     let connected = daemon_state_untracked().is_connected();
     let engine = ensure_engine();
-    let guard = engine.lock();
+    let guard = lock_unpoisoned(&engine);
     guard.probe_daemon();
     if connected {
         guard.refresh_search();
@@ -186,14 +245,17 @@ pub fn install_or_upgrade_service_action() {
             match outcome {
                 Ok(Ok(())) => {
                     set_service_busy(false, None, None);
-                    notices().notify_ok("goz v0.7.2 索引服务已安装并启动");
+                    notices().notify_ok(format!(
+                        "goz v{} 索引服务已安装并启动",
+                        crate::goz::PINNED_GOZ_VERSION
+                    ));
                     if !is_test_seeded() {
-                        ensure_engine().lock().probe_daemon();
+                        lock_unpoisoned(&ensure_engine()).probe_daemon();
                         timer(Duration::from_millis(600)).await;
                         if !daemon_state_untracked().is_connected()
                             && let Some(engine) = current_engine()
                         {
-                            engine.lock().probe_daemon();
+                            lock_unpoisoned(&engine).probe_daemon();
                         }
                     }
                 }
@@ -232,12 +294,12 @@ pub fn start_service_action() {
                     set_service_busy(false, None, None);
                     notices().notify_ok("goz 索引服务已启动");
                     if !is_test_seeded() {
-                        ensure_engine().lock().probe_daemon();
+                        lock_unpoisoned(&ensure_engine()).probe_daemon();
                         timer(Duration::from_millis(600)).await;
                         if !daemon_state_untracked().is_connected()
                             && let Some(engine) = current_engine()
                         {
-                            engine.lock().probe_daemon();
+                            lock_unpoisoned(&engine).probe_daemon();
                         }
                     }
                 }
@@ -283,7 +345,7 @@ pub fn uninstall_service_action() {
                     set_service_busy(false, None, None);
                     notices().notify_ok("已卸载 goz 索引服务");
                     if !is_test_seeded() {
-                        ensure_engine().lock().probe_daemon();
+                        lock_unpoisoned(&ensure_engine()).probe_daemon();
                     }
                 }
                 Ok(Err(err)) => {
@@ -300,24 +362,51 @@ pub fn uninstall_service_action() {
     });
 }
 
-/// Opens a matched file or directory using the system default handler.
+/// Opens a matched file or directory using the system default handler off the UI thread.
 pub fn open_entry(row: &SearchRow) {
-    let path = Path::new(row.item.path.as_str());
-    let res = if row.item.is_dir {
-        bento::shell::open_directory(path)
-    } else {
-        bento::shell::open_local_file(path)
-    };
-    if let Err(err) = res {
-        notices().notify_bad(format!("无法打开 {}：{err}", row.file_name));
-    }
+    let path = PathBuf::from(row.item.path.as_str());
+    let is_dir = row.item.is_dir;
+    let file_name = row.file_name.to_string();
+    Owner::detached().run(|| {
+        spawn(async move {
+            let outcome = blocking(move || {
+                if is_dir {
+                    bento::shell::open_directory(&path)
+                } else {
+                    bento::shell::open_local_file(&path)
+                }
+            })
+            .await;
+            match outcome {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => {
+                    notices().notify_bad(format!("无法打开 {file_name}：{err}"));
+                }
+                Err(err) => {
+                    notices().notify_bad(format!("无法打开 {file_name}：{err}"));
+                }
+            }
+        });
+    });
 }
 
-/// Reveals and selects a matched entry in the system file manager.
+/// Reveals and selects a matched entry in the system file manager off the UI thread.
 pub fn reveal_entry(row: &SearchRow) {
-    if let Err(err) = bento::shell::reveal_in_file_manager(Path::new(row.item.path.as_str())) {
-        notices().notify_bad(format!("无法在文件管理器中显示：{err}"));
-    }
+    let path = PathBuf::from(row.item.path.as_str());
+    Owner::detached().run(|| {
+        spawn(async move {
+            let outcome = blocking(move || bento::shell::reveal_in_file_manager(&path)).await;
+            match outcome {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => {
+                    notices().notify_bad(format!("无法在文件管理器中显示：{err}"));
+                }
+                Err(err) => {
+                    notices().notify_bad(format!("无法在文件管理器中显示：{err}"));
+                }
+            }
+        });
+    });
 }
 
 /// Safely moves a matched file or directory to the OS Recycle Bin / Trash via NSH 0.10.0 `move_to_trash`.

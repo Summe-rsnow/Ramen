@@ -266,7 +266,7 @@ fn settings_service_section() -> impl IntoElement {
                 .gap_2()
                 .child(section_title_with_icon(
                     icons::HARD_DRIVE,
-                    "后台索引服务 (gozd v0.7.2)",
+                    format!("后台索引服务 (gozd v{PINNED_GOZ_VERSION})"),
                 ))
                 .child(status_badge(state_label, state_tone)),
         )
@@ -516,6 +516,38 @@ pub fn confirm_uninstall_overlay() -> impl IntoElement {
             },
         )
     })
+}
+
+/// Confirmation dialog before moving a file or directory to the OS Recycle Bin.
+pub fn confirm_trash_overlay() -> impl IntoElement {
+    when(
+        move || store::trash_confirm_target().is_some(),
+        || {
+            confirm_dialog(
+                440.0,
+                true,
+                "确认移至回收站",
+                move || {
+                    let target_path = store::trash_confirm_target()
+                        .map(|row| row.item.path)
+                        .unwrap_or_default();
+                    SharedString::from(format!("即将把以下项目移至系统回收站：\n{target_path}"))
+                },
+                None,
+                "取消",
+                "移至回收站",
+                ButtonKind::Destructive,
+                store::close_trash_confirm,
+                move || {
+                    let target = untracked(store::trash_confirm_target);
+                    store::close_trash_confirm();
+                    if let Some(row) = target {
+                        store::trash_entry(&row);
+                    }
+                },
+            )
+        },
+    )
 }
 
 /// Search syntax quick-reference modal dialog with one-click example insertion.

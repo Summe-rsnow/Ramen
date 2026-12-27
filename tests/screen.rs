@@ -339,6 +339,18 @@ fn seeded_search_filter_sort_mismatch_selection_and_context_menu() -> Result<(),
     app.wait_for_gone(r"目录: C:\repo\src", Duration::from_secs(2))?;
     app.wait_for("6 项")?;
 
+    // Right-click Recycle Bin action must open confirmation dialog showing full path (no immediate delete)
+    app.right_click(r"label:C:\repo\src\main.rs")?;
+    app.choose_menu_item("移至回收站")?;
+    app.wait_for("确认移至回收站")?;
+    assert!(
+        app.screen()
+            .shows("即将把以下项目移至系统回收站：\nC:\\repo\\src\\main.rs")
+    );
+    app.press("取消")?;
+    app.wait_for_gone("确认移至回收站", Duration::from_secs(2))?;
+    assert!(app.screen().shows("6 项"));
+
     // Status bar clickable hotkey badge opens Settings with connected daemon telemetry + uninstall confirm
     app.press("label:配置全局快捷键")?;
     app.wait_for("设置与服务")?;

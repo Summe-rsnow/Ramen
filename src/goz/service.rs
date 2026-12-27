@@ -128,9 +128,11 @@ pub fn uninstall_service(gozd_exe: &Path) -> Result<(), String> {
             return run_elevated_exe(&installed, "uninstall");
         }
         use goz_core::proto::SERVICE_NAME;
+        let sc_exe = ps_single_quote(&system_sc_exe().to_string_lossy());
         let inner = format!(
-            "Stop-Service -Name {svc} -Force -ErrorAction SilentlyContinue; & sc.exe delete {svc} | Out-Null",
-            svc = ps_single_quote(SERVICE_NAME)
+            "Stop-Service -Name {svc} -Force -ErrorAction SilentlyContinue; & {sc} delete {svc} | Out-Null",
+            svc = ps_single_quote(SERVICE_NAME),
+            sc = sc_exe,
         );
         run_elevated_powershell_script(&inner)
     }
@@ -143,6 +145,28 @@ pub fn uninstall_service(gozd_exe: &Path) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[cfg(target_os = "windows")]
+fn system32_dir() -> PathBuf {
+    let root = std::env::var_os("SystemRoot")
+        .or_else(|| std::env::var_os("WINDIR"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    root.join("System32")
+}
+
+#[cfg(target_os = "windows")]
+fn system_powershell_exe() -> PathBuf {
+    system32_dir()
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe")
+}
+
+#[cfg(target_os = "windows")]
+fn system_sc_exe() -> PathBuf {
+    system32_dir().join("sc.exe")
+}
 
 #[cfg(target_os = "windows")]
 fn ps_single_quote(raw: &str) -> String {
@@ -178,11 +202,12 @@ fn run_elevated_exe(exe: &Path, subcommand: &str) -> Result<(), String> {
 #[cfg(target_os = "windows")]
 fn run_elevated_powershell_script(inner_script: &str) -> Result<(), String> {
     let encoded_inner = encode_utf16le_base64(inner_script);
+    let ps_exe = ps_single_quote(&system_powershell_exe().to_string_lossy());
     let outer = format!(
         concat!(
             "$ErrorActionPreference = 'Stop'; ",
             "try {{ ",
-            "  $p = Start-Process -FilePath 'powershell.exe' ",
+            "  $p = Start-Process -FilePath {ps_exe} ",
             "    -ArgumentList @('-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand','{encoded}') ",
             "    -Verb RunAs -WindowStyle Hidden -Wait -PassThru; ",
             "  if ($null -eq $p) {{ exit 1 }}; ",
@@ -196,6 +221,7 @@ fn run_elevated_powershell_script(inner_script: &str) -> Result<(), String> {
             "  exit 1 ",
             "}}"
         ),
+        ps_exe = ps_exe,
         encoded = encoded_inner,
     );
     execute_hidden_powershell(&outer)
@@ -207,7 +233,7 @@ fn execute_hidden_powershell(script: &str) -> Result<(), String> {
     use std::process::Command;
 
     let encoded = encode_utf16le_base64(script);
-    let output = Command::new("powershell.exe")
+    let output = Command::new(system_powershell_exe())
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -288,6 +314,20 @@ mod tests {
         assert!(DaemonServiceState::Running.is_running());
         assert!(!DaemonServiceState::Stopped.is_running());
         assert_eq!(DaemonServiceState::NotInstalled.label(), "Not Installed");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn system_sc_exe_is_qualified_under_system32() {
+        let sc = system_sc_exe();
+        assert!(sc.is_absolute());
+        assert!(
+            sc.to_string_lossy()
+                .to_ascii_lowercase()
+                .ends_with(r"\system32\sc.exe"),
+            "expected qualified System32\\sc.exe path, got {}",
+            sc.display()
+        );
     }
 
     #[cfg(target_os = "windows")]

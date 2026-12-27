@@ -16,8 +16,9 @@ mod tests;
 
 pub use actions::{
     check_for_updates, copy_path, install_or_upgrade_service_action, open_entry,
-    reconnect_or_refresh, reveal_entry, shutdown_engine, start_engine_poller, start_service_action,
-    submit_search_immediate, trash_entry, uninstall_service_action,
+    reconnect_or_refresh, reveal_entry, shutdown_engine, start_engine_poller,
+    start_engine_poller_with_visibility, start_service_action, submit_search_immediate,
+    trash_entry, uninstall_service_action,
 };
 pub use daemon::{
     auto_refresh, daemon_state, daemon_state_untracked, daemon_status, indexing_progress_summary,
@@ -32,10 +33,11 @@ pub use keymap::{
 };
 pub use prefs::{
     about_open, available_update_version, close_behavior, close_behavior_untracked,
-    dismiss_top_dialog, global_hotkey, hotkey_status, load, notices, set_about_open,
-    set_close_behavior, set_global_hotkey, set_hotkey_status, set_settings_open,
-    set_syntax_help_open, set_theme_mode, set_uninstall_confirm_open, settings_open,
-    syntax_help_open, theme_mode, uninstall_confirm_open, update_status,
+    close_trash_confirm, dismiss_top_dialog, global_hotkey, hotkey_status, load, notices,
+    request_trash_entry, set_about_open, set_close_behavior, set_global_hotkey, set_hotkey_status,
+    set_settings_open, set_syntax_help_open, set_theme_mode, set_uninstall_confirm_open,
+    settings_open, syntax_help_open, theme_mode, trash_confirm_target, uninstall_confirm_open,
+    update_status,
 };
 pub use search::{
     apply_syntax_example, category, clear_query, composed_query_preview, elapsed_ms, is_truncated,

@@ -25,14 +25,56 @@ $PinnedSha256 = "fa48e6d3e0e23e077c22e68d6ee2f260783ff544b46c73e359302f07b458516
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $TargetExe = Join-Path $OutDir "gozd.exe"
+$TargetHashFile = "$TargetExe.sha256"
 
-if ((Test-Path $TargetExe) -and -not $Force) {
-    Write-Host "gozd.exe already present at $TargetExe (pass -Force to re-download)." -ForegroundColor Cyan
-    exit 0
+function Test-CachedGozdIntegrity {
+    param(
+        [Parameter(Mandatory = $true)][string]$ExePath,
+        [Parameter(Mandatory = $true)][string]$HashFilePath,
+        [Parameter(Mandatory = $true)][string]$ExpectedArchiveSha256
+    )
+
+    if (-not (Test-Path -LiteralPath $ExePath)) {
+        return $false
+    }
+    if (-not (Test-Path -LiteralPath $HashFilePath)) {
+        return $false
+    }
+
+    $raw = Get-Content -LiteralPath $HashFilePath -Raw -ErrorAction SilentlyContinue
+    if ([string]::IsNullOrWhiteSpace($raw)) {
+        return $false
+    }
+
+    $content = $raw.Trim()
+    $parts = $content -split '\s+'
+    if ($parts.Count -lt 2) {
+        return $false
+    }
+    $recordedArchiveHash = $parts[0].ToLowerInvariant()
+    $recordedExeHash = $parts[1].ToLowerInvariant()
+    if ($recordedArchiveHash -notmatch '^[0-9a-f]{64}$' -or $recordedExeHash -notmatch '^[0-9a-f]{64}$') {
+        return $false
+    }
+    if ($recordedArchiveHash -ne $ExpectedArchiveSha256.ToLowerInvariant()) {
+        return $false
+    }
+
+    $actualExeHash = (Get-FileHash -LiteralPath $ExePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    return ($actualExeHash -eq $recordedExeHash)
+}
+
+if ((Test-Path -LiteralPath $TargetExe) -and -not $Force) {
+    if (Test-CachedGozdIntegrity -ExePath $TargetExe -HashFilePath $TargetHashFile -ExpectedArchiveSha256 $PinnedSha256) {
+        Write-Host "gozd.exe already present and verified at $TargetExe (pass -Force to re-download)." -ForegroundColor Cyan
+        exit 0
+    }
+    Write-Warning "Existing gozd.exe at $TargetExe failed integrity check against pinned release $PinnedTag; re-fetching."
 }
 
 $TempZip = Join-Path ([System.IO.Path]::GetTempPath()) ("goz-$PinnedTag-" + [System.Guid]::NewGuid().ToString("N") + ".zip")
 $TempExe = "$TargetExe.tmp"
+$TempHashFile = "$TargetHashFile.tmp"
 
 try {
     Write-Host "Downloading $PinnedUrl ..." -ForegroundColor Cyan
@@ -71,13 +113,19 @@ try {
         $Archive.Dispose()
     }
 
-    Move-Item -Path $TempExe -Destination $TargetExe -Force
-    Write-Host "Extracted gozd.exe ($PinnedTag) -> $TargetExe" -ForegroundColor Green
+    $ExeHash = (Get-FileHash -LiteralPath $TempExe -Algorithm SHA256).Hash.ToLowerInvariant()
+    Set-Content -LiteralPath $TempHashFile -Value "$PinnedSha256 $ExeHash" -Encoding Ascii -NoNewline
+    Move-Item -LiteralPath $TempExe -Destination $TargetExe -Force
+    Move-Item -LiteralPath $TempHashFile -Destination $TargetHashFile -Force
+    Write-Host "Extracted gozd.exe ($PinnedTag, sha256=$ExeHash) -> $TargetExe" -ForegroundColor Green
 } finally {
-    if (Test-Path $TempZip) {
-        Remove-Item -Path $TempZip -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $TempZip) {
+        Remove-Item -LiteralPath $TempZip -Force -ErrorAction SilentlyContinue
     }
-    if (Test-Path $TempExe) {
-        Remove-Item -Path $TempExe -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $TempExe) {
+        Remove-Item -LiteralPath $TempExe -Force -ErrorAction SilentlyContinue
+    }
+    if (Test-Path -LiteralPath $TempHashFile) {
+        Remove-Item -LiteralPath $TempHashFile -Force -ErrorAction SilentlyContinue
     }
 }

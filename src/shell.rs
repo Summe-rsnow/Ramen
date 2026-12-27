@@ -55,8 +55,11 @@ pub fn screen() -> impl IntoElement {
         }
     });
 
-    // Background SearchEngine event poller (32ms) and floating notice auto-dismiss
-    store::start_engine_poller();
+    // Background SearchEngine event poller (32ms active, 500ms while hidden in tray) and notice auto-dismiss
+    let win_poll = win.clone();
+    store::start_engine_poller_with_visibility(move || {
+        untracked(|| win_poll.state()).is_none_or(|st| st.visible && !st.minimized)
+    });
     store::notices().install_auto_dismiss();
     register_quit_cleanup(store::shutdown_engine);
     cleanup(store::shutdown_engine);
@@ -75,6 +78,7 @@ pub fn screen() -> impl IntoElement {
             || store::settings_open()
             || store::syntax_help_open()
             || store::uninstall_confirm_open()
+            || store::trash_confirm_target().is_some()
     };
 
     let any_dialog_open_untracked = move || {
@@ -83,6 +87,7 @@ pub fn screen() -> impl IntoElement {
             || store::settings_open()
             || store::syntax_help_open()
             || store::uninstall_confirm_open()
+            || store::trash_confirm_target().is_some()
     };
 
     // Focus the search bar when singleInstance reopen restores the window (e.g. from silent tray launch)
@@ -292,6 +297,7 @@ pub fn screen() -> impl IntoElement {
             .child(dialogs::settings_dialog_overlay())
             .child(dialogs::syntax_help_overlay(search_input_ref))
             .child(dialogs::confirm_uninstall_overlay())
+            .child(dialogs::confirm_trash_overlay())
             .child(when(
                 move || close_confirm_open.get(),
                 move || {
