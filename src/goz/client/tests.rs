@@ -556,3 +556,32 @@ fn framed_pipe_reuses_read_buffer_without_reallocating() {
     assert_eq!(recycled2.as_ptr(), orig_ptr);
     assert_eq!(recycled2.len(), PIPE_READ_BUF_SIZE);
 }
+
+#[test]
+fn emit_connection_error_ignores_cancelled_without_disabling_watch() {
+    let shared = EngineShared {
+        latest_gen: AtomicU64::new(1),
+        shutdown: AtomicBool::new(false),
+        auto_refresh_on_change: AtomicBool::new(true),
+        watch_enabled: AtomicBool::new(true),
+        query_done: AtomicBool::new(false),
+        watch_done: AtomicBool::new(false),
+        inbox: Mutex::new(QueryInbox::default()),
+        query_cv: Condvar::new(),
+        watch_lock: Mutex::new(()),
+        watch_cv: Condvar::new(),
+        query_cancel_wait: CancelWait::new(),
+        watch_cancel_wait: CancelWait::new(),
+        done_lock: Mutex::new(()),
+        done_cv: Condvar::new(),
+        events: Mutex::new(VecDeque::new()),
+    };
+
+    super::engine::emit_connection_error(&shared, ClientError::Cancelled);
+    assert!(
+        shared
+            .watch_enabled
+            .load(std::sync::atomic::Ordering::Acquire)
+    );
+    assert!(lock_unpoisoned(&shared.events).is_empty());
+}

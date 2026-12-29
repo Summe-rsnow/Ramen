@@ -39,6 +39,7 @@ pub(super) fn apply_search_outcome(generation: u64, outcome: QueryOutcome) {
 
     batch(|| {
         results_sig().set(ResultsState(rows));
+        super::state::set_results_generation(generation);
         total_matches_sig().set(TotalMatches(outcome.total));
         total_size_sig().set(TotalSize(total_size));
         truncated_sig().set(TruncatedState(outcome.truncated));
@@ -288,4 +289,24 @@ pub fn selected_or_first_row() -> Option<SearchRow> {
 pub fn selected_row() -> Option<SearchRow> {
     let idx = selected_index_sig().get_untracked().0?;
     result_at_untracked(idx)
+}
+
+/// Handles search-box Enter submission safely: flushes any pending debounce timer and
+/// avoids launching a stale previous result while the active query is still in flight.
+pub fn submit_or_open_selected() {
+    let had_pending = actions::has_pending_search_timer();
+    if had_pending {
+        actions::submit_search_immediate();
+        if !is_test_seeded() {
+            return;
+        }
+    }
+    if !is_test_seeded()
+        && super::state::current_results_generation() != super::state::current_generation()
+    {
+        return;
+    }
+    if let Some(row) = selected_or_first_row() {
+        actions::open_entry(&row);
+    }
 }

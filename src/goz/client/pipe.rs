@@ -62,6 +62,8 @@ pub enum ClientError {
     Untrusted,
     /// Daemon refused the request (`ProtoError` or incompatible protocol version).
     Refused(String),
+    /// Operation was aborted because the caller cancelled it or submitted a newer generation.
+    Cancelled,
     /// Frame decode error, timeout, unexpected response type, or pipe I/O failure.
     Protocol(String),
 }
@@ -71,6 +73,7 @@ impl fmt::Display for ClientError {
         match self {
             Self::Unreachable => f.write_str("goz daemon is not running"),
             Self::Untrusted => f.write_str("pipe server failed trust check (not SYSTEM/Admin)"),
+            Self::Cancelled => f.write_str("operation cancelled"),
             Self::Refused(msg) | Self::Protocol(msg) => f.write_str(msg),
         }
     }
@@ -449,7 +452,7 @@ impl GozClient {
             let mut attempts = 0u32;
             let pipe = loop {
                 if cancelled() {
-                    return Err(ClientError::Protocol("connect cancelled".to_owned()));
+                    return Err(ClientError::Cancelled);
                 }
                 match OpenOptions::new()
                     .read(true)
@@ -470,7 +473,7 @@ impl GozClient {
                                 thread::sleep(Duration::from_millis(25));
                             }
                             if cancelled() {
-                                return Err(ClientError::Protocol("connect cancelled".to_owned()));
+                                return Err(ClientError::Cancelled);
                             }
                         }
                         _ => {
@@ -483,7 +486,7 @@ impl GozClient {
             };
 
             if cancelled() {
-                return Err(ClientError::Protocol("connect cancelled".to_owned()));
+                return Err(ClientError::Cancelled);
             }
 
             match goz_winfs::pipe_server_is_trusted(pipe.as_handle()) {

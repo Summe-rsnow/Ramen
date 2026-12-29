@@ -169,8 +169,52 @@ fn system_sc_exe() -> PathBuf {
 }
 
 #[cfg(target_os = "windows")]
-fn ps_single_quote(raw: &str) -> String {
-    format!("'{}'", raw.replace('\'', "''"))
+use bento::ps_single_quote;
+
+#[cfg(target_os = "windows")]
+fn decode_ansi_cp_acp(bytes: &[u8]) -> Option<String> {
+    if bytes.is_empty() {
+        return Some(String::new());
+    }
+    let len = i32::try_from(bytes.len()).ok()?;
+    const CP_ACP: u32 = 0;
+
+    unsafe extern "system" {
+        fn MultiByteToWideChar(
+            code_page: u32,
+            dw_flags: u32,
+            lp_multi_byte_str: *const u8,
+            cb_multi_byte: i32,
+            lp_wide_char_str: *mut u16,
+            cch_wide_char: i32,
+        ) -> i32;
+    }
+
+    // SAFETY: `bytes` is a live non-empty slice of length `len`; null/0 queries required UTF-16 length.
+    let needed =
+        unsafe { MultiByteToWideChar(CP_ACP, 0, bytes.as_ptr(), len, std::ptr::null_mut(), 0) };
+    if needed <= 0 {
+        return None;
+    }
+    let mut wide = vec![0u16; needed as usize];
+    // SAFETY: `wide` has length `needed` as reported by the sizing call above.
+    let written =
+        unsafe { MultiByteToWideChar(CP_ACP, 0, bytes.as_ptr(), len, wide.as_mut_ptr(), needed) };
+    if written <= 0 {
+        return None;
+    }
+    wide.truncate(written as usize);
+    Some(String::from_utf16_lossy(&wide))
+}
+
+#[cfg(target_os = "windows")]
+fn decode_stderr_bytes(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(utf8) => utf8.to_owned(),
+        Err(_) => {
+            decode_ansi_cp_acp(bytes).unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned())
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -250,7 +294,7 @@ fn execute_hidden_powershell(script: &str) -> Result<(), String> {
         Some(0) => Ok(()),
         Some(1223) => Err("Administrator permission prompt (UAC) was cancelled.".to_owned()),
         other => {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            let stderr = decode_stderr_bytes(&output.stderr).trim().to_owned();
             if stderr.is_empty() {
                 Err(format!(
                     "Elevated service command failed (exit code: {})",
@@ -335,5 +379,26 @@ mod tests {
     fn scm_query_succeeds_without_elevation() {
         let state = query_service_state().expect("SCM query should succeed for any user");
         assert_ne!(state, DaemonServiceState::UnsupportedPlatform);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn ps_single_quote_hardens_ascii_and_curly_quotes() {
+        assert_eq!(ps_single_quote("C:\\goz\\gozd.exe"), "'C:\\goz\\gozd.exe'");
+        assert_eq!(ps_single_quote("O'Brien"), "'O''Brien'");
+        assert_eq!(
+            ps_single_quote("C:\\O\u{2019}Brien\\gozd.exe"),
+            "$('C:\\O' + [string][char]0x2019 + 'Brien\\gozd.exe')"
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn decode_stderr_bytes_handles_utf8_and_non_utf8() {
+        assert_eq!(decode_stderr_bytes("访问被拒绝".as_bytes()), "访问被拒绝");
+        let non_utf8 = b"err: \xb0\xa1 end";
+        let decoded = decode_stderr_bytes(non_utf8);
+        assert!(decoded.starts_with("err: "));
+        assert!(decoded.ends_with(" end"));
     }
 }

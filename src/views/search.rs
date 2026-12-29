@@ -123,11 +123,7 @@ fn search_header(
             store::syntax_help_open,
             |text| store::set_query(text),
             store::clear_query,
-            |_| {
-                if let Some(row) = store::selected_or_first_row() {
-                    store::open_entry(&row);
-                }
-            },
+            |_| store::submit_or_open_selected(),
             store::toggle_match_case,
             || store::set_syntax_help_open(!store::syntax_help_open()),
             move || search_focused.set(true),

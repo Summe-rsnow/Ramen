@@ -503,11 +503,12 @@ fn query_worker_loop(shared: &EngineShared) {
 }
 
 pub(super) fn emit_connection_error(shared: &EngineShared, err: ClientError) {
-    if shared.shutdown.load(Ordering::Acquire) {
+    if shared.shutdown.load(Ordering::Acquire) || matches!(err, ClientError::Cancelled) {
         return;
     }
     shared.set_watch_enabled(false);
     match err {
+        ClientError::Cancelled => {}
         ClientError::Unreachable => {
             let svc = query_service_state().unwrap_or(DaemonServiceState::NotInstalled);
             shared.push_event(EngineEvent::DaemonState(DaemonConnectionState::Offline(
@@ -621,13 +622,14 @@ fn run_search(
     ) {
         Ok(c) => c,
         Err(e) => {
-            emit_connection_error(shared, e.clone());
-            if !is_stale() {
-                shared.push_event(EngineEvent::SearchFailed {
-                    generation,
-                    message: e.to_string(),
-                });
+            if matches!(e, ClientError::Cancelled) || is_stale() {
+                return;
             }
+            emit_connection_error(shared, e.clone());
+            shared.push_event(EngineEvent::SearchFailed {
+                generation,
+                message: e.to_string(),
+            });
             return;
         }
     };
@@ -654,16 +656,18 @@ fn run_search(
                 });
             }
         }
+        Err(ClientError::Cancelled) => {}
         Err(e) => {
+            if is_stale() {
+                return;
+            }
             if matches!(e, ClientError::Unreachable | ClientError::Untrusted) {
                 emit_connection_error(shared, e.clone());
             }
-            if !is_stale() {
-                shared.push_event(EngineEvent::SearchFailed {
-                    generation,
-                    message: e.to_string(),
-                });
-            }
+            shared.push_event(EngineEvent::SearchFailed {
+                generation,
+                message: e.to_string(),
+            });
         }
     }
 }

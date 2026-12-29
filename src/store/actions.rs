@@ -35,6 +35,10 @@ fn cancel_pending_search_timer() {
     });
 }
 
+pub(super) fn has_pending_search_timer() -> bool {
+    PENDING_SEARCH_TIMER.with(|cell| cell.borrow().is_some())
+}
+
 const ACTIVE_POLL_INTERVAL: Duration = Duration::from_millis(32);
 const HIDDEN_POLL_INTERVAL: Duration = Duration::from_millis(500);
 

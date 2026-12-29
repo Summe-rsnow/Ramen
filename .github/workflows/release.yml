@@ -7,11 +7,13 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -114,10 +116,8 @@ jobs:
               'Filename: "{sys}\cmd.exe"; Parameters: "/C sc.exe stop goz >NUL 2>&1 & sc.exe delete goz >NUL 2>&1 & taskkill.exe /F /IM gozd.exe >NUL 2>&1"; Flags: runhidden waituntilterminated; RunOnceId: "CleanupGozService"'
               ''
               '[UninstallDelete]'
-              'Type: filesandordirs; Name: "{commonpf}\goz"'
-              'Type: filesandordirs; Name: "{win}\Logs\goz"'
-              'Type: filesandordirs; Name: "{commonappdata}\goz"'
-              'Type: filesandordirs; Name: "{localappdata}\goz"'
+              'Type: files; Name: "{commonpf}\goz\gozd.exe"'
+              'Type: dirifempty; Name: "{commonpf}\goz"'
               'Type: files; Name: "{app}\gozd.exe"'
               'Type: files; Name: "{app}\nsh\assets\gozd-stage\gozd.exe"'
               ''

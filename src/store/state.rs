@@ -260,6 +260,9 @@ pub(super) struct SeededDatasetState(pub(super) Option<Vec<ResultItem>>);
 pub(super) struct SearchGenState(pub(super) u64);
 
 #[derive(Default, Clone, PartialEq)]
+pub(super) struct ResultsGenState(pub(super) u64);
+
+#[derive(Default, Clone, PartialEq)]
 pub(super) struct HasSearchedInitial(pub(super) bool);
 
 #[derive(Default, Clone)]
@@ -388,6 +391,9 @@ pub(super) fn seeded_dataset_sig() -> Signal<SeededDatasetState> {
 pub(super) fn search_gen_sig() -> Signal<SearchGenState> {
     global::<SearchGenState>()
 }
+pub(super) fn results_gen_sig() -> Signal<ResultsGenState> {
+    global::<ResultsGenState>()
+}
 pub(super) fn has_searched_initial_sig() -> Signal<HasSearchedInitial> {
     global::<HasSearchedInitial>()
 }
@@ -460,6 +466,14 @@ pub(super) fn take_generation_elapsed_ms(generation: u64) -> Option<u64> {
 
 pub(super) fn current_generation() -> u64 {
     search_gen_sig().get_untracked().0
+}
+
+pub(super) fn current_results_generation() -> u64 {
+    results_gen_sig().get_untracked().0
+}
+
+pub(super) fn set_results_generation(generation: u64) {
+    results_gen_sig().set(ResultsGenState(generation));
 }
 
 pub(super) fn set_service_busy(busy: bool, label: Option<String>, error: Option<String>) {

@@ -14,6 +14,7 @@
 [CmdletBinding()]
 param(
     [string]$OutDir = (Join-Path (Split-Path -Parent $PSScriptRoot) "target\release"),
+    [int]$TimeoutSec = 120,
     [switch]$Force
 )
 
@@ -72,16 +73,17 @@ if ((Test-Path -LiteralPath $TargetExe) -and -not $Force) {
     Write-Warning "Existing gozd.exe at $TargetExe failed integrity check against pinned release $PinnedTag; re-fetching."
 }
 
-$TempZip = Join-Path ([System.IO.Path]::GetTempPath()) ("goz-$PinnedTag-" + [System.Guid]::NewGuid().ToString("N") + ".zip")
-$TempExe = "$TargetExe.tmp"
-$TempHashFile = "$TargetHashFile.tmp"
+$TempId = [System.Guid]::NewGuid().ToString("N")
+$TempZip = Join-Path ([System.IO.Path]::GetTempPath()) ("goz-$PinnedTag-$TempId.zip")
+$TempExe = "$TargetExe.$TempId.tmp"
+$TempHashFile = "$TargetHashFile.$TempId.tmp"
 
 try {
     Write-Host "Downloading $PinnedUrl ..." -ForegroundColor Cyan
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    Invoke-WebRequest -Uri $PinnedUrl -OutFile $TempZip -UseBasicParsing
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    Invoke-WebRequest -Uri $PinnedUrl -OutFile $TempZip -UseBasicParsing -TimeoutSec $TimeoutSec
 
-    $ActualHash = (Get-FileHash -Path $TempZip -Algorithm SHA256).Hash.ToLowerInvariant()
+    $ActualHash = (Get-FileHash -LiteralPath $TempZip -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($ActualHash -ne $PinnedSha256) {
         throw "SHA-256 mismatch for $PinnedUrl! Expected $PinnedSha256, got $ActualHash"
     }

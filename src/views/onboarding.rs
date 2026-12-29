@@ -10,23 +10,35 @@ use crate::ui::{
     border_color, card, empty_state, icons, radius_tier, status_badge, text_color_role,
 };
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum OnboardingKey {
+    Connecting,
+    NotInstalled,
+    StoppedOrDisabled,
+    Transitioning,
+    UnsupportedPlatform,
+    Untrusted,
+    Error(String),
+    Connected,
+}
+
 /// Renders either a brief connecting view or an actionable service onboarding/recovery card.
 pub fn onboarding_view() -> impl IntoElement {
     let kind_key = computed(|| match store::daemon_state() {
-        DaemonUiState::Connecting => 0_u8,
+        DaemonUiState::Connecting => OnboardingKey::Connecting,
         DaemonUiState::Offline(svc) => match svc {
-            DaemonServiceState::NotInstalled => 1,
+            DaemonServiceState::NotInstalled => OnboardingKey::NotInstalled,
             DaemonServiceState::Stopped
             | DaemonServiceState::Disabled
-            | DaemonServiceState::Paused => 2,
+            | DaemonServiceState::Paused => OnboardingKey::StoppedOrDisabled,
             DaemonServiceState::Starting
             | DaemonServiceState::Stopping
-            | DaemonServiceState::Running => 3,
-            DaemonServiceState::UnsupportedPlatform => 4,
+            | DaemonServiceState::Running => OnboardingKey::Transitioning,
+            DaemonServiceState::UnsupportedPlatform => OnboardingKey::UnsupportedPlatform,
         },
-        DaemonUiState::Untrusted => 5,
-        DaemonUiState::Error(_) => 6,
-        DaemonUiState::Connected { .. } => 7,
+        DaemonUiState::Untrusted => OnboardingKey::Untrusted,
+        DaemonUiState::Error(msg) => OnboardingKey::Error(msg),
+        DaemonUiState::Connected { .. } => OnboardingKey::Connected,
     });
 
     view().flex_1().child(dynamic(move || {
@@ -314,4 +326,21 @@ fn onboarding_card_shell(
                     })),
             ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OnboardingKey;
+
+    #[test]
+    fn onboarding_key_distinguishes_distinct_error_messages() {
+        assert_ne!(
+            OnboardingKey::Error("timeout".to_owned()),
+            OnboardingKey::Error("pipe broken".to_owned())
+        );
+        assert_eq!(
+            OnboardingKey::Error("timeout".to_owned()),
+            OnboardingKey::Error("timeout".to_owned())
+        );
+    }
 }

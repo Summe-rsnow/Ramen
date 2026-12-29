@@ -44,8 +44,8 @@ pub use search::{
     match_case, metadata_pending, move_selection, query, query_error, query_untracked, result_at,
     result_at_untracked, result_count, result_keys, scope, select_first, select_last,
     selected_index, selected_index_untracked, selected_or_first_row, selected_row, set_category,
-    set_query, set_scope, set_selected_index, sort, toggle_match_case, toggle_sort, total_matches,
-    total_size, volumes_incomplete,
+    set_query, set_scope, set_selected_index, sort, submit_or_open_selected, toggle_match_case,
+    toggle_sort, total_matches, total_size, volumes_incomplete,
 };
 pub use state::{DaemonUiState, RamenPrefs, SearchRow};
 pub use test_seed::{

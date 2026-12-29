@@ -159,6 +159,7 @@ pub(super) fn refresh_seeded_results() {
     };
     batch(|| {
         results_sig().set(ResultsState(rows));
+        super::state::set_results_generation(super::state::current_generation());
         total_matches_sig().set(TotalMatches(total));
         total_size_sig().set(TotalSize(total_size));
         selected_index_sig().set(SelectedIndex(None));
