@@ -13,8 +13,8 @@ use super::icons::{self, svg_icon};
 use super::{
     BorderRole, ButtonKind, ControlDensity, ControlRole, IconKind, RadiusTier, SurfaceRole,
     TextRole, ValueTone, action_sm_disabled, border_color, control_color, focus_ring, hint_tooltip,
-    icon_action, mono_font, radius_tier, surface_color, table_header_bar,
-    table_row_shell, text_color_role,
+    icon_action, mono_font, radius_tier, surface_color, table_header_bar, table_row_shell,
+    text_color_role,
 };
 use crate::goz::{FileIconKind, SortDir, SortKey, SortSpec};
 use crate::store::{self, SearchRow};
