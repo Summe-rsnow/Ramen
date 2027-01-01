@@ -2,7 +2,7 @@
 
 ## 1. Product Purpose & Targets
 
-**Ramen** is an ultra-fast native desktop file search utility (an Everything replacement powered by the [`goz`](https://github.com/mustafaahci/goz) NTFS MFT + USN journal daemon `v0.7.2`), built on **Native Shell (NSH 0.11.1)** and the shared **`Bento`** UI/desktop toolkit (`bento` `v2.2.5`).
+**Ramen** is an ultra-fast native desktop file search utility (an Everything replacement powered by the [`goz`](https://github.com/mustafaahci/goz) NTFS MFT + USN journal daemon `v0.7.2`), built on **Native Shell (NSH 0.12.0 · Bento v2.4.0 · Ramen v1.8.0)**.
 
 - **Primary target**: Windows desktop (`bento::shell::desktop_window`, Window Model v2 `Target::Own`, `minSize: 820x540`, native hidden `48px` title bar, `--silent` OS autostart in tray, system tray + `on_reopen` + `restore_and_focus_window`, optional global summon hotkey, pointer + keyboard-first workflow).
 - **Secondary compatibility**: macOS and Linux desktop builds compile cleanly and display a clear platform-support state explaining that NTFS MFT indexing via `gozd` is Windows-only.
