@@ -423,6 +423,7 @@ fn status_bar() -> impl IntoElement {
                             "热键未启用".to_owned()
                         }
                     },
+                    "配置全局快捷键",
                     || store::set_settings_open(true),
                 )),
         )

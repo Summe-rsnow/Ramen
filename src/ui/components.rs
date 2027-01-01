@@ -2,7 +2,7 @@
 //! using 100% semantic Bento 2.0 roles, Motion 2.0 presets, and zero per-row signals.
 
 use bento::motion::{
-    MotionToken, PRESS_ICON_SCALE, PRESS_SCALE, effective_duration_for, effective_scale,
+    MotionToken, PRESS_ICON_SCALE, effective_duration_for, effective_scale,
     trigger_layout_animation,
 };
 use nsh_base::{button as base_button, input, theme};
@@ -13,7 +13,7 @@ use super::icons::{self, svg_icon};
 use super::{
     BorderRole, ButtonKind, ControlDensity, ControlRole, IconKind, RadiusTier, SurfaceRole,
     TextRole, ValueTone, action_sm_disabled, border_color, control_color, focus_ring, hint_tooltip,
-    hotkey_badge, icon_action, mono_font, radius_tier, surface_color, table_header_bar,
+    icon_action, mono_font, radius_tier, surface_color, table_header_bar,
     table_row_shell, text_color_role,
 };
 use crate::goz::{FileIconKind, SortDir, SortKey, SortSpec};
@@ -651,28 +651,6 @@ fn show_row_context_menu(row: &SearchRow, at: Point<Points>) {
         ],
         at,
     ));
-}
-
-/// Clickable global-hotkey pill shown in the bottom status bar (`C01` + `H`/`P`).
-pub fn clickable_hotkey_badge(
-    label: impl Fn() -> String + 'static,
-    on_press: impl Fn() + 'static,
-) -> impl IntoElement {
-    view()
-        .tooltip(hint_tooltip("点击设置全局召唤快捷键"))
-        .child(
-            base_button()
-                .on_press(on_press)
-                .accessibility_label("配置全局快捷键")
-                .rounded(move || radius_tier(RadiusTier::Full))
-                .hover(|s| s.opacity(0.85))
-                .active(|s| s.scale(move || effective_scale(PRESS_SCALE)))
-                .transition()
-                .ease_out()
-                .duration(move || effective_duration_for(MotionToken::Hover))
-                .focus_visible(focus_ring)
-                .child(hotkey_badge(label)),
-        )
 }
 
 /// Inline semantic alert banner (warning or error) with optional trailing recovery action.
