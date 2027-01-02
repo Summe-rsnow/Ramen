@@ -367,47 +367,45 @@ pub fn uninstall_service_action() {
 }
 
 /// Opens a matched file or directory using the system default handler off the UI thread.
+fn normalize_launch_path(raw: &str) -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(stripped) = raw.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{stripped}"));
+        }
+        if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+            return PathBuf::from(stripped);
+        }
+    }
+    PathBuf::from(raw)
+}
+
 pub fn open_entry(row: &SearchRow) {
-    let path = PathBuf::from(row.item.path.as_str());
-    let is_dir = row.item.is_dir;
+    let path = normalize_launch_path(row.item.path.as_str());
     let file_name = row.file_name.to_string();
+    let answer = bento::shell::open_path_async(path);
     Owner::detached().run(|| {
         spawn(async move {
-            let outcome = blocking(move || {
-                if is_dir {
-                    bento::shell::open_directory(&path)
-                } else {
-                    bento::shell::open_local_file(&path)
-                }
-            })
-            .await;
-            match outcome {
-                Ok(Ok(())) => {}
-                Ok(Err(err)) => {
-                    notices().notify_bad(format!("无法打开 {file_name}：{err}"));
-                }
-                Err(err) => {
-                    notices().notify_bad(format!("无法打开 {file_name}：{err}"));
-                }
+            if let Err(err) = answer.await {
+                notices().notify_bad(format!("无法打开 {file_name}：{err}"));
             }
         });
     });
 }
 
-/// Reveals and selects a matched entry in the system file manager off the UI thread.
+/// Reveals and selects a matched entry in the system file manager via NSH native `reveal_path`
+/// (falling back to `open_path` for drive roots with no leaf filename).
 pub fn reveal_entry(row: &SearchRow) {
-    let path = PathBuf::from(row.item.path.as_str());
+    let path = normalize_launch_path(row.item.path.as_str());
+    let answer = if path.file_name().is_none() {
+        bento::shell::open_path_async(path)
+    } else {
+        bento::shell::reveal_path_async(path)
+    };
     Owner::detached().run(|| {
         spawn(async move {
-            let outcome = blocking(move || bento::shell::reveal_in_file_manager(&path)).await;
-            match outcome {
-                Ok(Ok(())) => {}
-                Ok(Err(err)) => {
-                    notices().notify_bad(format!("无法在文件管理器中显示：{err}"));
-                }
-                Err(err) => {
-                    notices().notify_bad(format!("无法在文件管理器中显示：{err}"));
-                }
+            if let Err(err) = answer.await {
+                notices().notify_bad(format!("无法在文件管理器中显示：{err}"));
             }
         });
     });
